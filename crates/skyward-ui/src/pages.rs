@@ -109,6 +109,14 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::WlanPassword => wlan_password(cx),
         Screen::WlanNetwork => wlan_network(cx),
         Screen::WlanAdd => wlan_add(cx),
+        Screen::Toolbox => toolbox(cx),
+        Screen::SkyBrowser => sky_browser(cx),
+        Screen::SkyExplorer => sky_explorer(cx),
+        Screen::Partition => partition(cx),
+        Screen::SkySend => sky_send(cx),
+        Screen::SkyDownload => sky_download(cx),
+        Screen::FlashMaster => flash_master(cx),
+        Screen::MassStorage => mass_storage(cx),
     }
 }
 
@@ -2211,6 +2219,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(LOGS)).icon(ORANGE, Icon::Log),
         Row::new(l.pick(UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
+        Row::new(l.pick(TOOLBOX)).icon(BLUE, Icon::More),
     ]);
     let out = hits(&tools.rows, &[
         Action::Open(Screen::Files),
@@ -2219,8 +2228,157 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
         Action::Open(Screen::Update),
+        Action::Open(Screen::Toolbox),
     ]);
     Frame::new(t, c, out, l.pick(ADVANCED), top)
+}
+
+const TOOLBOX: Text = ["Skyward 工具", "Skyward 工具", "Skyward tools"];
+const SKY_BROWSER: Text = ["SkyBrowser 浏览器", "SkyBrowser 瀏覽器", "SkyBrowser"];
+const SKY_EXPLORER: Text = ["SkyExplorer 文件管理", "SkyExplorer 檔案管理", "SkyExplorer"];
+const PARTITION_TOOL: Text = ["分区管理", "分割區管理", "Partitions"];
+const SKY_SEND: Text = ["SkySend 互传", "SkySend 互傳", "SkySend"];
+const SKY_DOWNLOAD: Text = ["SkyDownload 下载", "SkyDownload 下載", "SkyDownload"];
+const FLASH_MASTER: Text = ["线刷大师", "線刷大師", "Flash master"];
+const MASS_STORAGE: Text = ["大容量模式", "大容量模式", "Mass storage"];
+
+const PLANNED: Text = ["打算做的事", "打算做的事", "What it will do"];
+
+const NOT_YET: Text = [
+    "入口已经接上，这一页的功能还没开始做。等做好之后，从这一页就能直接用。",
+    "入口已經接上，這一頁的功能還沒開始做。等做好之後，從這一頁就能直接用。",
+    "The entry is wired up; the feature behind it is not built yet. Once it is, this page opens straight into it.",
+];
+
+/// The tools this port adds on top of the recovery, each opening a page of
+/// its own. The recovery's own pages stay where they were; these come
+/// after them, reached from Advanced.
+pub fn toolbox(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let mut c = page(cx);
+    let top = t.m.content_top;
+    let tools = widgets::list(&mut c, t, f, top, &[
+        Row::new(l.pick(SKY_BROWSER)).icon(BLUE, Icon::Globe),
+        Row::new(l.pick(SKY_EXPLORER)).icon(ORANGE, Icon::Folder),
+        Row::new(l.pick(PARTITION_TOOL)).icon(PURPLE, Icon::Layers),
+        Row::new(l.pick(SKY_SEND)).icon(GREEN, Icon::Wlan),
+        Row::new(l.pick(SKY_DOWNLOAD)).icon(BLUE, Icon::Install),
+        Row::new(l.pick(FLASH_MASTER)).icon(RED, Icon::Usb),
+        Row::new(l.pick(MASS_STORAGE)).icon(SLATE, Icon::UsbDrive),
+    ]);
+    let out = hits(&tools.rows, &[
+        Action::Open(Screen::SkyBrowser),
+        Action::Open(Screen::SkyExplorer),
+        Action::Open(Screen::Partition),
+        Action::Open(Screen::SkySend),
+        Action::Open(Screen::SkyDownload),
+        Action::Open(Screen::FlashMaster),
+        Action::Open(Screen::MassStorage),
+    ]);
+    Frame::new(t, c, out, l.pick(TOOLBOX), top)
+}
+
+/// A tool's page before the tool itself is built: what it will do, and
+/// where it stands.
+fn tool_page(cx: &Ctx, title: Text, what: Text) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let top = t.m.content_top;
+    let mut c = long_page(cx);
+    let mut y = widgets::section(&mut c, t, f, top, l.pick(PLANNED));
+    y = widgets::paragraph(&mut c, t, f, y, l.pick(what));
+    y = widgets::footnote(&mut c, t, f, y + t.m.dp(14.0), l.pick(NOT_YET));
+    Frame::new(t, c.crop_height(fitted(t, y)), Vec::new(), l.pick(title), top)
+}
+
+/// Pages from the network, read here and their files taken into storage.
+pub fn sky_browser(cx: &Ctx) -> Frame {
+    tool_page(
+        cx,
+        SKY_BROWSER,
+        [
+            "在恢复模式里打开网页，把要的文件取回来。地址栏、标签页、书签和下载任务框都按浏览器的习惯来；网页里点的下载先交给 SkyDownload，它没启用时也留一行提示。",
+            "在復原模式裡開啟網頁，把要的檔案取回來。網址列、分頁、書籤和下載任務框都按瀏覽器的習慣來；網頁裡點的下載先交給 SkyDownload，它沒啟用時也留一行提示。",
+            "Pages read while the phone is in recovery, with their files taken into storage. The address bar, tabs, bookmarks and download prompt follow a browser's habits; a download taken from a page goes to SkyDownload first, with a line saying so either way.",
+        ],
+    )
+}
+
+/// Files browsed, read and changed as a file manager does.
+pub fn sky_explorer(cx: &Ctx) -> Frame {
+    tool_page(
+        cx,
+        SKY_EXPLORER,
+        [
+            "像文件管理器那样看文件：进文件夹、复制、移动、改名、删除，删掉的先进回收站；文本能改，图片能看，压缩包能解，映像能看十六进制；插上的 U 盘、网盘、以及这一页开的 HTTP/FTP 服务都在同一处。",
+            "像檔案管理員那樣看檔案：進資料夾、複製、移動、改名、刪除，刪掉的先進資源回收桶；文字能改，圖片能看，壓縮檔能解，映像能看十六進位；插上的 U 碟、網盤、以及這一頁開的 HTTP/FTP 服務都在同一處。",
+            "Files seen the way a file manager sees them: folders entered, files copied, moved, renamed and deleted, deletions first to a bin; text changed, pictures shown, archives unpacked, images read as hexadecimal; a plugged-in drive, a network share and the HTTP/FTP server this page starts all in one place.",
+        ],
+    )
+}
+
+/// Partitions laid out as changes held back until they are saved.
+pub fn partition(cx: &Ctx) -> Frame {
+    tool_page(
+        cx,
+        PARTITION_TOOL,
+        [
+            "把分区建、改、删先排好，全部改动都不写盘；点保存之后还要再等一段才让确认，期间可以取消；返回时也能选不保存就退出。",
+            "把分割區建、改、刪先排好，全部改動都不寫盤；點儲存之後還要再等一段才讓確認，期間可以取消；返回時也能選不儲存就退出。",
+            "Partitions created, changed and removed as a plan held back: nothing is written as the plan is made; saving waits a while before it can be confirmed, and can be given up; leaving the page can drop the plan.",
+        ],
+    )
+}
+
+/// Files exchanged with the phones and computers around, by LocalSend.
+pub fn sky_send(cx: &Ctx) -> Frame {
+    tool_page(
+        cx,
+        SKY_SEND,
+        [
+            "和身边的手机、电脑互传文件，兼容 LocalSend 的各家客户端；这台设备的名字默认按机型代号，右上角可以改。另有一页让人用浏览器直接收发，对方什么都不用装。",
+            "和身邊的手機、電腦互傳檔案，相容 LocalSend 的各家客戶端；這台裝置的名字預設按機型代號，右上角可以改。另有一頁讓人用瀏覽器直接收發，對方什麼都不用裝。",
+            "Files exchanged with the phones and computers around, as LocalSend's clients do; this device's name starts as the phone's codename and is changed under the gear. A second page lets anyone send and take files with a plain browser, nothing installed.",
+        ],
+    )
+}
+
+/// Downloads taken in pieces at a time, the browser's given to it.
+pub fn sky_download(cx: &Ctx) -> Frame {
+    tool_page(
+        cx,
+        SKY_DOWNLOAD,
+        [
+            "把下载分成多段同时取，断了一段的接着取；浏览器的下载请求先交给它，它没启用时浏览器那边也留一行提示。取回的地址、并发段数和 UA 都在右上角的设置里改。",
+            "把下載分成多段同時取，斷了一段接著取；瀏覽器的下載請求先交給它，它沒啟用時瀏覽器那邊也留一行提示。取回的位址、並發段數和 UA 都在右上角的設定裡改。",
+            "Downloads taken in pieces at a time, a broken piece picked up where it stopped; the browser's downloads go to it first, and the browser says so either way. Address, how many pieces at once and the user agent are set under the gear.",
+        ],
+    )
+}
+
+/// A stock flashing package written partition by partition, without fastboot.
+pub fn flash_master(cx: &Ctx) -> Frame {
+    tool_page(
+        cx,
+        FLASH_MASTER,
+        [
+            "把线刷包里的文件按下它的刷机脚本写进对应分区，不必在电脑上用 fastboot：读出脚本里的每一条刷写，找出文件与分区，按当前槽位落到 _a 或 _b，整包写完再核对。",
+            "把線刷包裡的檔案按下它的刷機腳本寫進對應分割區，不必在電腦上用 fastboot：讀出腳本裡的每一條刷寫，找出檔案與分割區，按目前槽位落到 _a 或 _b，整包寫完再核對。",
+            "A stock flashing package written into its partitions as its own script says, without fastboot on a computer: every write the script asks for is read, each file paired with its partition, the current slot applied, and the whole package checked once written.",
+        ],
+    )
+}
+
+/// The phone's disks handed to the computer over its cable.
+pub fn mass_storage(cx: &Ctx) -> Frame {
+    tool_page(
+        cx,
+        MASS_STORAGE,
+        [
+            "选好要把几块盘交给电脑，接上数据线，电脑那边就多出几块硬盘，盘里的分区都能读写。开启前要等一段才让确认；开着的时候不能退出这一页，要先关掉。",
+            "選好要把幾塊盤交給電腦，接上傳輸線，電腦那邊就多出幾塊硬碟，碟裡的分割區都能讀寫。開啟前要等一段才讓確認；開著的時候不能退出這一頁，要先關掉。",
+            "The phone's disks handed to the computer over its cable, as many drives as chosen, their partitions read and written there. Turning it on waits a while before it can be confirmed, and the page cannot be left while it stays on.",
+        ],
+    )
 }
 
 const RELABEL: Text = ["修复 SELinux 上下文", "修復 SELinux 上下文", "Fix SELinux contexts"];

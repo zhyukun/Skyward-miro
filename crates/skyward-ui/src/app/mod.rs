@@ -186,6 +186,32 @@ pub enum Screen {
     /// A network added by hand: its name, how it is protected and its
     /// password, typed on the screen's keyboard.
     WlanAdd,
+    /// The tools this port adds on top of the recovery, each opening a page
+    /// of its own: a browser, a file manager, the partitions, file sharing,
+    /// a downloader, the phone's own flashing, and its disks given to the
+    /// computer.
+    Toolbox,
+    /// A browser for the pages the recovery can reach, with its own
+    /// downloader: what it is, and where it stands.
+    SkyBrowser,
+    /// Files worked with as a file manager does: what it is, and where it
+    /// stands.
+    SkyExplorer,
+    /// Partitions created, changed and removed before anything is written:
+    /// what it is, and where it stands.
+    Partition,
+    /// Files sent to and taken from the phones and computers around, by
+    /// LocalSend: what it is, and where it stands.
+    SkySend,
+    /// Downloads taken in pieces at a time, as the browser's are given to
+    /// it: what it is, and where it stands.
+    SkyDownload,
+    /// A phone's stock flashing package written partition by partition
+    /// without fastboot: what it is, and where it stands.
+    FlashMaster,
+    /// The phone's disks handed to the computer over its cable, one drive
+    /// each: what it is, and where it stands.
+    MassStorage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
