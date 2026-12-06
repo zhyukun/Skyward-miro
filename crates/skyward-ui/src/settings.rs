@@ -58,6 +58,54 @@ pub struct Settings {
     pub install: Install,
     pub backup: Backup,
     pub logs: Logs,
+    /// The file manager's own choices: how the rows are drawn, what a
+    /// delete does with an entry, and where the two panes start.
+    pub files: Files,
+    /// Sections a later version writes and this one does not read, kept as
+    /// they came, so one going back writes them out again rather than
+    /// losing them.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The file manager's choices, kept beside the settings page's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Files {
+    /// How large the rows are: 0 small, 1 as the list draws them, 2 large.
+    pub size: usize,
+    /// How many lines a name takes: 1, or 2 with the day under it.
+    pub lines: usize,
+    /// The day's form: 0 short, 1 to the second.
+    pub stamp: usize,
+    /// A row of the one-column list shows its permissions and size.
+    pub perms: bool,
+    /// Deleted entries go to a bin under the recovery's folder rather than
+    /// away at once.
+    pub trash: bool,
+    /// The delete page ticks the bin by default.
+    pub trash_default: bool,
+    /// Days a binned entry stays before it is taken away; 0 keeps it.
+    pub trash_days: u32,
+    /// The folders the two panes start in.
+    pub left: String,
+    pub right: String,
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Files {
+            size: 1,
+            lines: 2,
+            stamp: 0,
+            perms: true,
+            trash: true,
+            trash_default: true,
+            trash_days: 30,
+            left: "/".into(),
+            right: "/".into(),
+        }
+    }
 }
 
 /// The install page's options.
@@ -146,6 +194,18 @@ impl Settings {
                 verify: state.verify,
             },
             logs: Logs { kinds: names(&state.logs, &LOGS), to: LOG_PLACES[state.logs_to].to_string() },
+            files: Files {
+                size: state.list_size,
+                lines: state.list_lines,
+                stamp: state.stamp,
+                perms: state.show_perms,
+                trash: state.trash,
+                trash_default: state.trash_default,
+                trash_days: state.trash_days,
+                left: state.twin_left.clone(),
+                right: state.twin_right.clone(),
+            },
+            extra: serde_json::Map::new(),
         }
     }
 
@@ -210,6 +270,19 @@ impl Settings {
         if let Some(at) = LOG_PLACES.iter().position(|place| *place == self.logs.to) {
             state.logs_to = at;
         }
+        state.list_size = self.files.size.min(2);
+        state.list_lines = self.files.lines.clamp(1, 2);
+        state.stamp = self.files.stamp.min(1);
+        state.show_perms = self.files.perms;
+        state.trash = self.files.trash;
+        state.trash_default = self.files.trash_default;
+        state.trash_days = self.files.trash_days.min(3650);
+        if self.files.left.starts_with('/') {
+            state.twin_left = self.files.left.clone();
+        }
+        if self.files.right.starts_with('/') {
+            state.twin_right = self.files.right.clone();
+        }
     }
 }
 
@@ -222,6 +295,76 @@ fn names(ticked: &[bool], all: &[&str]) -> Vec<String> {
 fn picked<const N: usize>(kept: &[String], all: &[&str; N]) -> [bool; N] {
     all.map(|name| kept.iter().any(|k| k == name))
 }
+
+/// The networks the recovery joined and kept to join again as it starts, in
+/// `/metadata/skyward/wifi.json`. A password is kept as it was typed: the
+/// recovery has no keystore to seal one with, so the file is written for its
+/// owner alone and the settings page says so.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Wifi {
+    /// The networks kept, the newest first.
+    pub networks: Vec<WifiNetwork>,
+    /// The name, in hex, of the network joined last: the one to join when
+    /// the recovery starts.
+    pub last: Option<String>,
+}
+
+/// One network kept.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WifiNetwork {
+    /// The name's bytes in hex, since a name need not be text.
+    pub ssid: String,
+    /// The name as the screen shows it.
+    pub name: String,
+    /// `open`, `wep`, `psk` or `sae`.
+    pub security: String,
+    /// The password as typed, and empty for an open network.
+    pub password: String,
+    /// When it was last joined, in seconds since the epoch.
+    pub at: u64,
+}
+
+/// How many networks are kept; the oldest goes when another is joined.
+const WIFI_KEPT: usize = 16;
+
+impl Wifi {
+    /// The record of a name, given in hex, if one is kept.
+    pub fn of(&self, ssid: &str) -> Option<&WifiNetwork> {
+        self.networks.iter().find(|n| n.ssid == ssid)
+    }
+
+    /// Keep `network` in place of a record of the same name, first of all.
+    pub fn keep(&mut self, network: WifiNetwork) {
+        self.networks.retain(|n| n.ssid != network.ssid);
+        self.last = Some(network.ssid.clone());
+        self.networks.insert(0, network);
+        self.networks.truncate(WIFI_KEPT);
+    }
+
+    /// Let a network go, given in hex; the last joined moves to the one
+    /// kept before it.
+    pub fn forget(&mut self, ssid: &str) {
+        self.networks.retain(|n| n.ssid != ssid);
+        if self.last.as_deref() == Some(ssid) {
+            self.last = self.networks.first().map(|n| n.ssid.clone());
+        }
+    }
+
+    /// The file's text.
+    pub fn text(&self) -> String {
+        let mut text = serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".into());
+        text.push('\n');
+        text
+    }
+
+    /// What a file held, or none where it does not read.
+    pub fn read(text: &str) -> Option<Wifi> {
+        serde_json::from_str(text).ok()
+    }
+}
+
 
 /// What the settings file held as the recovery started.
 #[derive(Debug, Clone, PartialEq)]

@@ -185,6 +185,20 @@ pub struct State {
     /// How far each pane of the twin file manager is scrolled, in pixels:
     /// the folders on the left, the files on the right.
     pub twin_scroll: [f32; 2],
+    /// The file manager's own choices, kept in the settings file: how large
+    /// the rows are (0 small, 1 as drawn, 2 large), how many lines a name
+    /// takes, the day's form (0 short, 1 to the second), whether the
+    /// one-column list shows permissions and size, whether a delete bins an
+    /// entry and how long a binned one stays, and where the two panes start.
+    pub list_size: usize,
+    pub list_lines: usize,
+    pub stamp: usize,
+    pub show_perms: bool,
+    pub trash: bool,
+    pub trash_default: bool,
+    pub trash_days: u32,
+    pub twin_left: String,
+    pub twin_right: String,
     /// The pages the browser pages read.
     pub browser: Browser,
     /// The folder of internal storage a file to install is chosen in, its
@@ -371,6 +385,15 @@ impl Default for State {
             picking: None,
             share_folder: String::new(),
             twin_scroll: [0.0; 2],
+            list_size: 1,
+            list_lines: 2,
+            stamp: 0,
+            show_perms: true,
+            trash: true,
+            trash_default: true,
+            trash_days: 30,
+            twin_left: "/".into(),
+            twin_right: "/".into(),
             browser: Browser::new(),
             traffic: Traffic::default(),
         }

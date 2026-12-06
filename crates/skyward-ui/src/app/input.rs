@@ -543,7 +543,7 @@ impl App {
     fn twin_reach(&self, side: bool) -> f32 {
         let pane = &self.state.twin.folders[usize::from(side)];
         let lines = pane.entries.as_ref().map(Vec::len).unwrap_or(0);
-        pages::twin_reach(&self.theme(), lines)
+        pages::twin_reach(&self.theme(), lines, self.state.list_size)
     }
 }
 

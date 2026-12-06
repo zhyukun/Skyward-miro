@@ -33,7 +33,19 @@ pub enum Switch {
     ShowPassword,
     /// Keep the time zone the installed system is set to.
     SystemTimeZone,
+    /// Show a row of the one-column list's permissions and size.
+    ShowPerms,
+    /// A delete moves the entry to the bin under the recovery's folder.
+    Trash,
 }
+
+/// How large the file manager's rows are drawn, a place each, as the settings
+/// page names them: small, as the list draws them, large.
+pub const LIST_SIZES: usize = 3;
+
+/// The days a binned entry stays, a place each, as the settings page names
+/// them; 0 keeps it.
+pub const TRASH_KEEP: [u32; 4] = [7, 30, 90, 0];
 
 /// How long the screen stays on with nothing touched, in milliseconds, in
 /// the order the page lists them; `None` keeps it on.

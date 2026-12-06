@@ -393,6 +393,25 @@ pub fn settings(cx: &Ctx) -> Frame {
     let usb = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::settings::FILE_TRANSFER)).icon(BLUE, Icon::Usb).trail(Trail::Switch(s.file_transfer))]);
     out.extend(hits(&usb.rows, &[Action::Toggle(Switch::FileTransfer)]));
     y = widgets::footnote(&mut c, t, f, usb.bottom, l.pick(texts::settings::FILE_TRANSFER_NOTE));
+    // The file manager's own choices: how its rows are drawn. They are kept
+    // in the settings file with the rest, and the panes read them.
+    y = widgets::section(&mut c, t, f, y, l.pick(own("文件管理", "檔案管理", "File manager")));
+    let sizes = [l.pick(own("小", "小", "Small")), l.pick(own("标准", "標準", "Standard")), l.pick(own("大", "大", "Large"))];
+    let lines = [l.pick(own("1 行", "1 行", "1 line")), l.pick(own("2 行", "2 行", "2 lines"))];
+    let stamps = [l.pick(own("短", "短", "Short")), l.pick(own("到秒", "到秒", "To the second"))];
+    let files = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.pick(own("列表大小", "清單大小", "Row size"))).trail(Trail::Value(sizes[s.list_size.min(2)])),
+        Row::new(l.pick(own("文件名行数", "檔名行數", "Name lines"))).trail(Trail::Value(lines[(s.list_lines - 1).min(1)])),
+        Row::new(l.pick(own("时间格式", "時間格式", "Time format"))).trail(Trail::Value(stamps[s.stamp.min(1)])),
+        Row::new(l.pick(own("显示权限与大小", "顯示權限與大小", "Show permissions and size"))).trail(Trail::Switch(s.show_perms)),
+    ]);
+    out.extend(hits(&files.rows, &[
+        Action::ListSize((s.list_size + 1) % crate::app::LIST_SIZES),
+        Action::ListLines(if s.list_lines >= 2 { 1 } else { 2 }),
+        Action::StampStyle((s.stamp + 1) % 2),
+        Action::Toggle(Switch::ShowPerms),
+    ]));
+    y = files.bottom;
     y = widgets::section(&mut c, t, f, y, l.pick(texts::settings::DEBUGGING));
     let debug = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal)]);
     out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal)]));
@@ -3421,11 +3440,23 @@ pub fn twin_panes(t: &Theme) -> [TwinPane; 2] {
     [pane(0.0), pane(w + gap)]
 }
 
+/// How tall one entry of a pane is, for the size the file manager's settings
+/// choose: 0 small, 1 as the file manager the panes are laid out like draws
+/// them, 2 large.
+pub fn twin_row_h(t: &Theme, size: usize) -> f32 {
+    let step = match size {
+        0 => 0.86,
+        2 => 1.18,
+        _ => 1.0,
+    };
+    t.m.dp(TWIN_ROW_DP) * step
+}
+
 /// How far one pane of the twin file manager can be scrolled, its folder
 /// holding `lines` entries.
-pub fn twin_reach(t: &Theme, lines: usize) -> f32 {
+pub fn twin_reach(t: &Theme, lines: usize, size: usize) -> f32 {
     let panes = twin_panes(t);
-    (t.m.dp(TWIN_ROW_DP) * lines as f32 - panes[0].body.h).max(0.0)
+    (twin_row_h(t, size) * lines as f32 - panes[0].body.h).max(0.0)
 }
 
 /// The two panes of the file manager, each its own folder, each climbed and
@@ -3441,7 +3472,7 @@ pub fn files_twin(cx: &Ctx) -> Frame {
     let mut c = page(cx);
     let mut out = Vec::new();
     let panes = twin_panes(t);
-    let row_h = m.dp(TWIN_ROW_DP);
+    let row_h = twin_row_h(t, s.list_size);
     let side = s.twin.side;
     // The one header: the working pane's folder, and what it holds.
     twin_head(&mut c, t, f, l, &s.twin.folders[side], s.twin_picking[side], s.twin_sel[side].len());
@@ -3504,8 +3535,12 @@ pub fn files_twin(cx: &Ctx) -> Frame {
 /// link.
 fn twin_row(c: &mut Canvas, t: &Theme, f: &Fonts, s: &State, e: &FileRow, y: f32, w: f32, h: f32) {
     let m = &t.m;
+    // The row is drawn at the size the settings choose, so every measure
+    // inside it is taken from the row's own height.
+    let k = h / m.dp(TWIN_ROW_DP).max(1.0);
+    let two = s.list_lines >= 2;
     let folder = is_folder(e);
-    let tile = m.dp(31.0);
+    let tile = m.dp(31.0) * k;
     let ty = y + (h - tile) / 2.0;
     // The tile is a step away from the list, darker in the dark theme and
     // lighter in the light one, as the file manager's are.
@@ -3513,13 +3548,13 @@ fn twin_row(c: &mut Canvas, t: &Theme, f: &Fonts, s: &State, e: &FileRow, y: f32
         true => t.pal.bg,
         false => t.pal.track,
     };
-    c.fill_round_rect(m.dp(5.5), ty, tile, tile, m.dp(9.0), bed);
+    c.fill_round_rect(m.dp(5.5), ty, tile, tile, m.dp(9.0) * k, bed);
     icons::glyph(
         c,
         if folder { Icon::Folder } else { Icon::Log },
         m.dp(5.5) + tile / 2.0,
         ty + tile / 2.0,
-        m.dp(17.0),
+        m.dp(17.0) * k,
         if folder { t.pal.info } else { t.pal.subtitle },
     );
     let end = match &e.kind {
@@ -3527,16 +3562,30 @@ fn twin_row(c: &mut Canvas, t: &Theme, f: &Fonts, s: &State, e: &FileRow, y: f32
         FileKind::Link { folder: false, .. } => "→".to_string(),
         _ => String::new(),
     };
+    let end_size = m.dp(9.5) * k;
     let end_w = match end.is_empty() {
         true => 0.0,
-        false => c.text_width(&f.value, &end, m.dp(9.5)) + m.dp(8.0),
+        false => c.text_width(&f.value, &end, end_size) + m.dp(8.0),
     };
     let tx = m.dp(40.0);
     let room = (w - tx - m.dp(8.0) - end_w).max(m.dp(24.0));
-    c.text_vc(&f.body, &e.name, tx, y + m.dp(13.5), m.dp(13.0), t.pal.text, Some(room));
-    c.text_vc(&f.value, &fmt::file_stamp(e.modified, s.zone()), tx, y + m.dp(25.5), m.dp(10.0), t.pal.subtitle, Some((w - tx - m.dp(8.0)).max(0.0)));
+    let name_size = m.dp(13.0) * k;
+    let (name_y, day_y, day_size) = match two {
+        true => (y + m.dp(13.5) * k, y + m.dp(25.5) * k, m.dp(10.0) * k),
+        // One line: the name takes the row's middle, and the day goes.
+        false => (y + h / 2.0, 0.0, 0.0),
+    };
+    c.text_vc(&f.body, &e.name, tx, name_y, name_size, t.pal.text, Some(room));
+    if two {
+        let day = fmt::file_stamp_style(e.modified, s.zone(), s.stamp);
+        c.text_vc(&f.value, &day, tx, day_y, day_size, t.pal.subtitle, Some((w - tx - m.dp(8.0)).max(0.0)));
+    }
     if !end.is_empty() {
-        c.text_vc(&f.value, &end, w - m.dp(8.0) - end_w + m.dp(8.0), y + m.dp(25.5), m.dp(9.5), t.pal.subtitle, None);
+        let end_y = match two {
+            true => y + m.dp(25.5) * k,
+            false => y + h / 2.0,
+        };
+        c.text_vc(&f.value, &end, w - m.dp(8.0) - end_w + m.dp(8.0), end_y, end_size, t.pal.subtitle, None);
     }
 }
 

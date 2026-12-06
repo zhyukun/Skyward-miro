@@ -356,6 +356,13 @@ pub enum Action {
     LogPart(usize),
     /// Save the logs to the temporary folder, or to internal storage.
     LogsTo(usize),
+    /// The file manager's rows, at this size, on this many lines, with the
+    /// day in this form, and how long a binned entry stays (a place in
+    /// [`TRASH_KEEP`]).
+    ListSize(usize),
+    ListLines(usize),
+    StampStyle(usize),
+    TrashKeep(usize),
     /// Save the logs ticked where they are to go.
     ExportLogs,
     /// Pick this slot to start next; a swipe then switches to it.

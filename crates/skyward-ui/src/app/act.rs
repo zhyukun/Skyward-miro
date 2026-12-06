@@ -68,6 +68,8 @@ impl App {
                     Switch::Signature => &mut self.state.check_signature,
                     Switch::KeepRecovery => &mut self.state.keep_recovery,
                     Switch::ShowPassword => &mut self.state.show_password,
+                    Switch::ShowPerms => &mut self.state.show_perms,
+                    Switch::Trash => &mut self.state.trash,
                     Switch::Wlan | Switch::SystemTimeZone => unreachable!("the switch is turned above"),
                 };
                 *on = !*on;
@@ -299,6 +301,23 @@ impl App {
             }
             Action::LogsTo(k) => {
                 self.state.logs_to = k;
+                self.refresh();
+            }
+            // The file manager's choices, kept in the settings file.
+            Action::ListSize(k) => {
+                self.state.list_size = k.min(2);
+                self.refresh();
+            }
+            Action::ListLines(k) => {
+                self.state.list_lines = k.clamp(1, 2);
+                self.refresh();
+            }
+            Action::StampStyle(k) => {
+                self.state.stamp = k.min(1);
+                self.refresh();
+            }
+            Action::TrashKeep(k) => {
+                self.state.trash_days = TRASH_KEEP[k.min(TRASH_KEEP.len() - 1)];
                 self.refresh();
             }
             Action::ExportLogs => {

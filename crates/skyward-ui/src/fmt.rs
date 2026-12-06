@@ -708,6 +708,16 @@ pub fn clock(unix: i64, zone: &TimeZone) -> String {
     format!("{:02}:{:02}", t.hour(), t.minute())
 }
 
+/// A file's day in the form the file manager's settings choose: `YY-MM-DD
+/// HH:MM` as the list draws it, or to the second with the whole year.
+pub fn file_stamp_style(unix: i64, zone: &TimeZone, style: usize) -> String {
+    let d = local(unix, zone);
+    match style {
+        0 => format!("{:02}-{:02}-{:02} {}", d.year() % 100, d.month(), d.day(), clock(unix, zone)),
+        _ => format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", d.year(), d.month(), d.day(), d.hour(), d.minute(), d.second()),
+    }
+}
+
 /// A Unix time in `zone`, to the second, as the name of what is saved
 /// then, which sorts by it: `20261021-133000`.
 pub fn stamp(unix: i64, zone: &TimeZone) -> String {

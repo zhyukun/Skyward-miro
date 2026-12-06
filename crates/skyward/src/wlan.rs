@@ -12,6 +12,7 @@ use skyward_net::reach::{self, Reach};
 use skyward_net::supplicant::{self, Bss, Control, Event as Told, Security};
 use skyward_net::wlan::{self, Joined, Link, Next, Power, Stage, Traffic, Wlan};
 use skyward_sys::worker::{self, Teller};
+use skyward_ui::settings::{Wifi, WifiNetwork};
 use std::fs;
 use std::net::Ipv4Addr;
 use std::os::fd::RawFd;
@@ -106,7 +107,18 @@ impl Worker {
         let (inbox, asked) = worker::telling().context("make the WLAN thread's inbox")?;
         let back = inbox.clone();
         let worker = worker::Worker::start("wlan", move |tell| {
-            let mut s = Station { cfg, modules, libraries, servers, state: Wlan::default(), running: None, back, tell };
+            let mut s = Station {
+                cfg,
+                modules,
+                libraries,
+                servers,
+                state: Wlan::default(),
+                running: None,
+                back,
+                tell,
+                kept: Wifi::default(),
+                pending: None,
+            };
             s.run(&asked);
         })?;
         Ok(Worker { inbox, worker })
@@ -204,6 +216,11 @@ struct Station {
     /// network reaches, answers to: the thread's own inbox.
     back: Teller<Inbox>,
     tell: Teller<Report>,
+    /// The networks joined and kept, and the one being joined now: its
+    /// password is written down only once the network has asked for an
+    /// address, which it does once the password was right.
+    kept: Wifi,
+    pending: Option<(Vec<u8>, String, Security, String)>,
 }
 
 impl Station {
@@ -263,11 +280,16 @@ impl Station {
                 if let Err(e) = self.join(&joined, &password) {
                     let _ = skyward_sys::kmsg(&format!("joining {} failed: {e:#}", joined.name));
                     joined.stage = Stage::Failed;
+                    self.pending = None;
+                } else {
+                    // Written down once the network asks for an address.
+                    self.pending = Some((joined.ssid.clone(), joined.name.clone(), security, password));
                 }
                 self.state.joined = Some(joined);
             }
             Command::Leave => {
                 self.unaddress();
+                self.pending = None;
                 if let Some(r) = &self.running
                     && let Err(e) = r.control.order("REMOVE_NETWORK all")
                 {
@@ -288,6 +310,9 @@ impl Station {
             Ok(r) => {
                 self.running = Some(r);
                 self.state.power = Power::On;
+                // A recovery is not told which network to join: the one
+                // joined last, kept from an earlier start, is joined here.
+                self.join_kept();
                 self.command(Command::Scan);
             }
             Err(e) => {
@@ -341,6 +366,36 @@ impl Station {
             let _ = skyward_sys::kmsg(&format!("{e:#}"));
         }
         self.state = Wlan::default();
+    }
+
+    /// Join the network kept as the last joined, once the supplicant runs: a
+    /// recovery has no system to do it, and asking for one each start is
+    /// what a phone does not do.
+    fn join_kept(&mut self) {
+        self.kept = crate::settings::read_wifi();
+        let Some(kept) = self.kept.last.clone().and_then(|ssid| self.kept.of(&ssid).cloned()) else { return };
+        let Some(ssid) = unhex(&kept.ssid) else { return };
+        let security = named(&kept.security);
+        let mut joined = Joined { ssid, name: kept.name.clone(), security, stage: Stage::Joining };
+        if let Err(e) = self.join(&joined, &kept.password) {
+            let _ = skyward_sys::kmsg(&format!("joining the network kept, {}, failed: {e:#}", joined.name));
+            joined.stage = Stage::Failed;
+            self.pending = None;
+        } else {
+            self.pending = Some((joined.ssid.clone(), kept.name, security, kept.password));
+        }
+        self.state.joined = Some(joined);
+    }
+
+    /// Write down the network now joined, once it has asked for an address:
+    /// only then is the password known to be right.
+    fn remember(&mut self) {
+        let Some((ssid, name, security, password)) = self.pending.take() else { return };
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        self.kept.keep(WifiNetwork { ssid: hex(&ssid), name, security: spoken(security).into(), password, at });
+        if let Err(e) = crate::settings::write_wifi(&self.kept) {
+            let _ = skyward_sys::kmsg(&format!("the networks joined were not written: {e:#}"));
+        }
     }
 
     /// The supplicant no longer answers: the WLAN is off, and why is said.
@@ -404,9 +459,13 @@ impl Station {
         let Some(j) = &mut self.state.joined else { return };
         match j.on(told) {
             Next::Show => {}
-            Next::Address => self.ask_address(),
+            Next::Address => {
+                self.remember();
+                self.ask_address();
+            }
             Next::Unaddress => self.unaddress(),
             Next::Forget => {
+                self.pending = None;
                 if let Some(r) = &self.running
                     && let Err(e) = r.control.order("REMOVE_NETWORK all")
                 {
@@ -731,4 +790,43 @@ fn end(child: &mut Child, control: Option<&Control>) {
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// A network's name in hex, which is how the wifi file keeps a name that
+/// need not be text.
+fn hex(ssid: &[u8]) -> String {
+    let mut out = String::with_capacity(ssid.len() * 2);
+    for b in ssid {
+        out.push(char::from_digit((b >> 4) as u32, 16).expect("a nibble is a digit"));
+        out.push(char::from_digit((b & 0xf) as u32, 16).expect("a nibble is a digit"));
+    }
+    out
+}
+
+/// The name a hex string holds, or none where it does not read as one.
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 2 != 0 {
+        return None;
+    }
+    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok()).collect()
+}
+
+/// How a network's protection is written in the wifi file.
+fn spoken(security: Security) -> &'static str {
+    match security {
+        Security::Open | Security::Owe => "open",
+        Security::Wep => "wep",
+        Security::Sae | Security::PskSae => "sae",
+        Security::Psk | Security::Enterprise => "psk",
+    }
+}
+
+/// How the wifi file's word reads back.
+fn named(word: &str) -> Security {
+    match word {
+        "open" => Security::Open,
+        "wep" => Security::Wep,
+        "sae" => Security::Sae,
+        _ => Security::Psk,
+    }
 }
