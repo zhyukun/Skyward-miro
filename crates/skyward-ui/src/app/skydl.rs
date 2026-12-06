@@ -186,8 +186,23 @@ impl App {
             self.open(Screen::Decrypt);
             return self.arrive_at(Screen::Decrypt);
         }
-        let id = self.state.dl.next;
+        self.state.sky_url.clear();
+        // The address is added from its own page; the list shows the task.
+        if self.screen() == Screen::DlAdd {
+            self.open(Screen::SkyDownload);
+        }
         let name = name_of(&url);
+        self.dl_push(url, name)
+    }
+
+    /// Put `url` among the downloads under `name` and start it if it can:
+    /// where a browser page hands over what it saves.
+    pub fn dl_push(&mut self, url: String, name: String) -> Vec<Effect> {
+        if !self.state.data.storage_open() {
+            self.open(Screen::Decrypt);
+            return self.arrive_at(Screen::Decrypt);
+        }
+        let id = self.state.dl.next;
         let pieces = PIECES[self.state.dl.pieces.min(PIECES.len() - 1)];
         self.state.dl.next += 1;
         self.state.dl.tasks.push(DlTask {
@@ -201,11 +216,6 @@ impl App {
             stopping: false,
             running: false,
         });
-        self.state.sky_url.clear();
-        // The address is added from its own page; the list shows the task.
-        if self.screen() == Screen::DlAdd {
-            self.open(Screen::SkyDownload);
-        }
         self.refresh();
         self.dl_pump()
     }

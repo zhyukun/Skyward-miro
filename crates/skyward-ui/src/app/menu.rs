@@ -7,6 +7,8 @@ use crate::lang::Text;
 /// What a cell of the menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuAct {
+    /// Keep the page read as it came, in the downloads.
+    Save,
     /// Turn the night colours on, or off.
     Night,
     /// Show one of the three lists: the bookmarks, the history, the
@@ -68,7 +70,7 @@ pub const MENU: [[MenuItem; MENU_COLS]; MENU_PAGES * MENU_ROWS] = [
         MenuItem { name: own("阅读模式", "閱讀模式", "Reader"), act: MenuAct::Reader },
         MenuItem { name: own("设置", "設定", "Settings"), act: MenuAct::Settings },
         MenuItem { name: own("页内查找", "頁內尋找", "Find in page"), act: MenuAct::Soon },
-        MenuItem { name: own("保存网页", "儲存網頁", "Save page"), act: MenuAct::Soon },
+        MenuItem { name: own("保存网页", "儲存網頁", "Save page"), act: MenuAct::Save },
         MenuItem { name: own("离线页面", "離線頁面", "Offline page"), act: MenuAct::Soon },
     ],
     [

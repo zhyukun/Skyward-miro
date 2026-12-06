@@ -922,6 +922,10 @@ impl App {
                         self.refresh();
                         return self.act(Action::Open(Screen::BrowserLists), now);
                     }
+                    Some(MenuAct::Save) => {
+                        self.back(now);
+                        return self.browse_save(now);
+                    }
                     Some(MenuAct::Bookmark) => return self.act(Action::BookmarkAdd, now),
                     Some(MenuAct::Copy) => return self.act(Action::ClipCopy, now),
                     Some(MenuAct::Reload) => return self.act(Action::BrowseStart, now),

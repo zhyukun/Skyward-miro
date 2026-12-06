@@ -21,6 +21,25 @@ pub struct Browser {
     pub bookmarks: Vec<String>,
 }
 
+/// The name a saved page is kept under: its title, cut of what a name may
+/// not hold and of its length, and its host where the title says nothing.
+pub fn save_name(title: &str, url: &str) -> String {
+    let cleaned: String = title
+        .chars()
+        .filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0'))
+        .take(60)
+        .collect();
+    let cleaned = cleaned.trim();
+    let stem = match cleaned.is_empty() {
+        true => url.split("://").nth(1).unwrap_or(url).split(['/', '?', '#']).next().unwrap_or("page").to_string(),
+        false => cleaned.to_string(),
+    };
+    format!("{stem}.html")
+}
+
+pub const BROWSE_SAVE_NONE: Text = own("还没读到页面，没东西可存", "還沒讀到頁面，沒東西可存", "No page read yet, so nothing to save");
+pub const BROWSE_SAVE_STARTED: Text = own("已放进下载，存成 ", "已放進下載，存成 ", "Handed to the downloads as ");
+
 /// A search engine the browser can look words up in: its name in the three
 /// tongues, and the address a query is put behind.
 pub struct Engine {
@@ -108,6 +127,21 @@ impl Default for Browser {
 
 impl App {
     /// Open the address the bar shows, made whole: the runtime reads it.
+    /// Save the page read as it came: its source taken whole into the
+    /// downloads, under a name made from its title.
+    pub(super) fn browse_save(&mut self, now: u64) -> Vec<Effect> {
+        let l = self.state.lang;
+        let url = self.state.browser.url.trim().to_string();
+        let Some(page) = self.state.browser.here() else {
+            self.say(l.pick(BROWSE_SAVE_NONE), now);
+            return Vec::new();
+        };
+        let name = save_name(&page.title, &url);
+        let said = format!("{}{}", l.pick(BROWSE_SAVE_STARTED), name);
+        self.say(&said, now);
+        self.dl_push(url, name)
+    }
+
     pub(super) fn browse_typed(&mut self) -> Vec<Effect> {
         let typed = self.state.browser.url.trim().to_string();
         // An address is read as one; anything else is words to look up in
@@ -239,6 +273,53 @@ mod tests {
         app.open(Screen::FileInfo);
         assert_eq!(tap(&mut app, &f, &i, Action::ClipCopy), vec![Effect::ClipWrite("/sdcard/note.txt".into())]);
         assert_eq!(app.state.clipboard, "/sdcard/note.txt");
+    }
+
+    #[test]
+    fn a_saved_page_is_named_after_its_title_or_its_host() {
+        assert_eq!(save_name("Example", "http://example.com"), "Example.html");
+        assert_eq!(save_name("a/b:c*d?", "http://example.com"), "abcd.html", "what a name may not hold comes off");
+        assert_eq!(save_name("  ", "https://bbs.gfan.com/forum-2-1.html"), "bbs.gfan.com.html", "a page with no title is named after its host");
+    }
+
+    #[test]
+    fn saving_a_page_hands_it_to_the_downloads() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.state.data = Data::Open;
+        app.browsed("http://example.com".into(), Ok(page()));
+        app.refresh();
+        let fx = app.browse_save(0);
+        assert_eq!(app.state.dl.tasks.len(), 1, "the page is a download now");
+        assert_eq!(app.state.dl.tasks[0].name, "Example.html");
+        assert_eq!(app.state.dl.tasks[0].url, "http://example.com", "its source, whole");
+        assert!(
+            matches!(fx.last(), Some(Effect::DlStart { path, .. }) if path == "Download/Example.html"),
+            "and it goes into the downloads folder"
+        );
+        assert_eq!(toast(&app), Some(format!("已放进下载，存成 Example.html").as_str()));
+    }
+
+    #[test]
+    fn the_menu_s_save_cell_keeps_the_page_read() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.state.data = Data::Open;
+        app.browsed("http://example.com".into(), Ok(page()));
+        app.open(Screen::BrowserMenu);
+        app.refresh();
+        let k = MENU
+            .iter()
+            .enumerate()
+            .flat_map(|(r, row)| row.iter().enumerate().map(move |(c, item)| (r * MENU_COLS + c, item)))
+            .find(|(_, item)| matches!(item.act, MenuAct::Save))
+            .expect("a save cell in the menu")
+            .0;
+        app.state.menu_page = k / (MENU_COLS * MENU_ROWS);
+        app.refresh();
+        tap(&mut app, &f, &i, Action::MenuDo(k));
+        assert_eq!(app.state.dl.tasks.len(), 1, "the cell saves the page");
+        assert_ne!(app.screen(), Screen::BrowserMenu, "and the menu is put away");
     }
 
     #[test]
