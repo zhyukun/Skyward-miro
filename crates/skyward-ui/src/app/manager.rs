@@ -765,4 +765,25 @@ mod tests {
         app.set_files("/".into(), Ok(folders), LISTED);
         assert_eq!(lit(&mut app, &f, &i), Some(Stop::Hit(Action::OpenEntry(40))), "back up, the folder left is lit");
     }
+
+    #[test]
+    fn the_candidate_views_list_the_same_folder_and_open_what_is_tapped() {
+        let (f, i) = (fonts(), info());
+        for screen in [Screen::FilesList, Screen::FilesGrid, Screen::FilesTwin] {
+            let mut app = App::new(screen, W, H, PPD);
+            app.state.data = Data::Open;
+            app.set_files(
+                "/sdcard".into(),
+                Ok(vec![entry("Download", folder(2)), entry("note.txt", FileKind::File)]),
+                LISTED,
+            );
+            let frame = app.frame(&f, &i);
+            assert!(frame.hits.iter().any(|h| h.action == Action::OpenEntry(0)), "{screen:?} lists the folder");
+            assert_eq!(
+                tap(&mut app, &f, &i, Action::OpenEntry(0)),
+                [Effect::ReadDir("/sdcard/Download".into())],
+                "{screen:?} opens the folder tapped"
+            );
+        }
+    }
 }

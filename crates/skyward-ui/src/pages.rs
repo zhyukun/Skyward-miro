@@ -1,6 +1,7 @@
 use crate::app::{
-    ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
-    Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
+    ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, BROWSE_ADDRESS, BROWSE_EMPTY, BROWSE_HINT, BROWSE_LINKS, BROWSE_LOADING,
+    BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING, BROWSE_TABS_EMPTY, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
+    Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
     SHARE_FOLDER, SHARE_HEADING, SHARE_HINT, SHARE_NEED_NETWORK, SHARE_ON_HINT, SHARE_SAVE_TO, SHARE_START,
     SHARE_STOP, FOLDER_USE, PICK_FOLDER, SHARE_OFF, WLAN_SETTINGS, SKYDL_ADDRESS, SKYDL_AGAIN, SKYDL_DONE, SKYDL_FOLDER, SKYDL_GETTING, SKYDL_HINT, SKYDL_PIECES, SKYDL_PIECE_ONE, SKYDL_RESET,
@@ -115,13 +116,13 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::WlanAdd => wlan_add(cx),
         Screen::Toolbox => toolbox(cx),
         Screen::SkyBrowser => sky_browser(cx),
-        Screen::BrowserMin => crate::proto::browser_min(cx),
-        Screen::BrowserReader => crate::proto::browser_reader(cx),
-        Screen::BrowserTabs => crate::proto::browser_tabs(cx),
+        Screen::BrowserMin => browser_min(cx),
+        Screen::BrowserReader => browser_reader(cx),
+        Screen::BrowserTabs => browser_tabs(cx),
         Screen::SkyExplorer => sky_explorer(cx),
-        Screen::FilesTwin => crate::proto::files_twin(cx),
-        Screen::FilesList => crate::proto::files_list(cx),
-        Screen::FilesGrid => crate::proto::files_grid(cx),
+        Screen::FilesTwin => files_twin(cx),
+        Screen::FilesList => files_list(cx),
+        Screen::FilesGrid => files_grid(cx),
         Screen::Partition => partition(cx),
         Screen::PartitionInfo => partition_info(cx),
         Screen::SkySend => sky_send(cx),
@@ -1975,9 +1976,9 @@ const MASS_TAKE_BACK: Text = own("收回磁盘，把端口还给 adb", "收回�
 const MASS_HAND_OVER: Text = own("滑动以交给电脑", "滑動以交給電腦", "Slide to hand over");
 const TAKES: Text = own("浏览器与文件管理 · 候选", "瀏覽器與檔案管理 · 候選", "Browser and files · takes");
 const TAKES_HINT: Text = own(
-    "同一个功能照不同程序各排一版，样式都摆好了，功能还没接线。挨个点开看过，留下最顺手的那个，其余几版就连同入口一起删掉。",
-    "同一個功能照不同程式各排一版，樣式都擺好了，功能還沒接線。挨個點開看過，留下最順手的那個，其餘幾版就連同入口一起刪掉。",
-    "One feature, laid out once per program it takes after: the shapes are all here, the functions are not wired yet. Open them one by one, keep the one that works best, and drop the others along with their entries.",
+    "同一个功能照不同程序各排一版，六版都已经接上真数据：三版文件管理读写这台设备的目录，三版浏览器能打开网址、读文字和跟链接。挨个点开用过，留下最顺手的那个，其余几版就连同入口一起删掉。",
+    "同一個功能照不同程式各排一版，六版都已經接上真資料：三版檔案管理讀寫這台裝置的目錄，三版瀏覽器能開啟網址、讀文字和跟連結。挨個點開用過，留下最順手的那個，其餘幾版就連同入口一起刪掉。",
+    "One feature, laid out once per program it takes after, and all six are wired to real data: the three file managers read this phone's folders, the three browsers open addresses, read their words and follow their links. Try them one by one, keep the one that works best, and drop the others along with their entries.",
 );
 
 const PLANNED: Text = own("打算做的事", "打算做的事", "What it will do");
@@ -2051,6 +2052,135 @@ pub fn sky_browser(cx: &Ctx) -> Frame {
         SKY_BROWSER,
         own("在恢复模式里打开网页，把要的文件取回来。地址栏、标签页、书签和下载任务框都按浏览器的习惯来；网页里点的下载先交给 SkyDownload，它没启用时也留一行提示。", "在復原模式裡開啟網頁，把要的檔案取回來。網址列、分頁、書籤和下載任務框都按瀏覽器的習慣來；網頁裡點的下載先交給 SkyDownload，它沒啟用時也留一行提示。", "Pages read while the phone is in recovery, with their files taken into storage. The address bar, tabs, bookmarks and download prompt follow a browser's habits; a download taken from a page goes to SkyDownload first, with a line saying so either way."),
     )
+}
+
+/// A page read over the network: the address bar, and the start of what the
+/// page says, with the reader page there for the rest of it.
+pub fn browser_min(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::BROWSER_MIN);
+    let top = m.content_top;
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let y = widgets::section_first(&mut c, t, f, top, l.pick(BROWSE_ADDRESS));
+    let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.browser.url);
+    let open = widgets::list(&mut c, t, f, below + m.card_gap, &[Row::new(l.pick(BROWSE_OPEN))]);
+    out.extend(hits(&open.rows, &[Action::BrowseStart]));
+    // What came back, as much as the screen the keyboard leaves holds.
+    let room = m.h as f32 - widgets::keyboard_height(t) - m.dp(24.0);
+    let mut y = open.bottom + m.dp(10.0);
+    if s.browser.opening {
+        widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_LOADING));
+    } else if let Some(why) = s.browser.failed() {
+        widgets::paragraph(&mut c, t, f, y, why);
+    } else if let Some(page) = s.browser.here() {
+        if !page.title.is_empty() {
+            y = widgets::section(&mut c, t, f, y, l.pick(BROWSE_READING));
+            y = widgets::paragraph(&mut c, t, f, y, &page.title);
+        }
+        for line in page.text.iter().take(6) {
+            if y > room {
+                break;
+            }
+            y = widgets::paragraph(&mut c, t, f, y + m.dp(6.0), line);
+        }
+        if page.text.len() > 6 || !page.links.is_empty() {
+            let more = widgets::list(&mut c, t, f, y + m.dp(8.0), &[Row::new(l.pick(BROWSE_OPEN_READER))]);
+            out.extend(hits(&more.rows, &[Action::Open(Screen::BrowserReader)]));
+        }
+    } else {
+        widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_HINT));
+    }
+    keyboard_hits(&mut c, t, f, s, l.pick(BROWSE_OPEN), &mut out);
+    Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
+}
+
+/// The page laid out to read: its address, its title, its words, and the
+/// links it offers at the end.
+pub fn browser_reader(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::BROWSER_READER);
+    let top = m.content_top;
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let mut y = {
+        let shown = match &s.browser.url {
+            url if url.is_empty() => l.pick(BROWSE_HINT).to_string(),
+            url => url.clone(),
+        };
+        widgets::info_card(&mut c, t, f, top, &[(l.pick(BROWSE_ADDRESS), shown)])
+    };
+    y = browser_page(&mut c, cx, y + m.dp(6.0), &mut out);
+    let c = fit(c, t, y);
+    Frame::new(t, c, out, title, top)
+}
+
+/// The pages opened before, newest first: one opens again where it was read.
+pub fn browser_tabs(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::BROWSER_TABS);
+    let top = m.content_top;
+    let mut c = long_page_rows(cx, s.browser.history.len().max(1));
+    let mut out = Vec::new();
+    let y = match s.browser.history.is_empty() {
+        true => widgets::footnote(&mut c, t, f, top + m.dp(10.0), l.pick(BROWSE_TABS_EMPTY)),
+        false => {
+            let rows: Vec<Row> = s
+                .browser
+                .history
+                .iter()
+                .rev()
+                .map(|url| Row::new(url.as_str()).icon(BLUE, Icon::Globe))
+                .collect();
+            let list = widgets::list(&mut c, t, f, top, &rows);
+            for (k, _) in s.browser.history.iter().rev().enumerate() {
+                out.push(Hit { rect: list.rows[k], action: Action::BrowsePage(k) });
+            }
+            list.bottom
+        }
+    };
+    let c = fit(c, t, y);
+    Frame::new(t, c, out, title, top)
+}
+
+/// What the page at the address says: its title, its lines, and the links on
+/// it, which are tapped for `Action::BrowseLink`.
+fn browser_page(c: &mut Canvas, cx: &Ctx, mut y: f32, out: &mut Vec<Hit>) -> f32 {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let m = &t.m;
+    let b = &cx.state.browser;
+    if b.opening {
+        return widgets::footnote(c, t, f, y + m.dp(10.0), l.pick(BROWSE_LOADING));
+    }
+    if let Some(why) = b.failed() {
+        return widgets::paragraph(c, t, f, y + m.dp(10.0), why);
+    }
+    let Some(page) = b.here() else {
+        return widgets::footnote(c, t, f, y + m.dp(10.0), l.pick(BROWSE_HINT));
+    };
+    if !page.title.is_empty() {
+        y = widgets::section(c, t, f, y + m.dp(8.0), l.pick(BROWSE_READING));
+        y = widgets::paragraph(c, t, f, y, &page.title);
+    }
+    if page.text.is_empty() {
+        y = widgets::footnote(c, t, f, y + m.dp(8.0), l.pick(BROWSE_EMPTY));
+    }
+    for line in &page.text {
+        y = widgets::paragraph(c, t, f, y + m.dp(6.0), line);
+    }
+    if !page.links.is_empty() {
+        y = widgets::section(c, t, f, y + m.dp(12.0), l.pick(BROWSE_LINKS));
+        let rows: Vec<Row> = page.links.iter().map(|link| Row::new(link.name.as_str()).subtitle(link.url.as_str())).collect();
+        let list = widgets::list(c, t, f, y, &rows);
+        for (k, _) in page.links.iter().enumerate() {
+            out.push(Hit { rect: list.rows[k], action: Action::BrowseLink(k) });
+        }
+        y = list.bottom;
+    }
+    y
 }
 
 /// Files browsed, read and changed as a file manager does.
@@ -3109,6 +3239,165 @@ pub fn files(cx: &Ctx) -> Frame {
     Frame { dock, button, ..listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, title) }
 }
 
+/// The three file managers kept from the candidates: the folder the file
+/// page shows, laid out three ways. They list what the runtime read and tap
+/// an entry for the entry's own index, so what opens is what the file page
+/// opens.
+pub fn files_list(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::FILES_LIST);
+    let top = m.content_top;
+    let entries = match &s.files.entries {
+        Ok(entries) => entries.as_slice(),
+        Err(why) => return file_view_note(cx, title, l.pick(texts::files::UNREADABLE), why),
+    };
+    let row_h = m.dp(64.0);
+    let mut c = sheet(cx, fitted(t, top + row_h * entries.len() as f32 + m.dp(40.0)), files::page(t));
+    let mut out = Vec::new();
+    if entries.is_empty() {
+        files::note(&mut c, t, f, l.pick(texts::files::NONE), None);
+    }
+    for (i, e) in entries.iter().enumerate() {
+        let y = top + row_h * i as f32;
+        let folder = matches!(e.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. });
+        icons::glyph(
+            &mut c,
+            if folder { Icon::Folder } else { Icon::Log },
+            m.margin + m.dp(24.0),
+            y + row_h / 2.0,
+            m.dp(24.0),
+            if folder { t.pal.accent } else { t.pal.subtitle },
+        );
+        let tx = m.margin + m.dp(54.0);
+        c.text_top(&f.heading, &e.name, tx, y + m.dp(11.0), m.dp(15.0), t.pal.text, Some(m.w as f32 - tx - m.margin));
+        c.text(&f.value, &fmt::file_line(l, e, s.files.listed, s.zone()), tx, y + m.dp(38.0), m.dp(11.5), t.pal.subtitle, Some(m.w as f32 - tx - m.margin));
+        c.fill_rect(tx, y + row_h - 1.0, m.w as f32 - tx - m.margin, 1.0, t.pal.track);
+        out.push(Hit { rect: Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, row_h), action: Action::OpenEntry(i) });
+    }
+    Frame::new(t, c, out, title, top)
+}
+
+/// The folder as a gallery: three columns of tiles, each a folder or a file.
+pub fn files_grid(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::FILES_GRID);
+    let top = m.content_top;
+    let entries = match &s.files.entries {
+        Ok(entries) => entries.as_slice(),
+        Err(why) => return file_view_note(cx, title, l.pick(texts::files::UNREADABLE), why),
+    };
+    let gap = m.dp(10.0);
+    let cols = 3;
+    let cell = (m.w as f32 - m.margin * 2.0 - gap * (cols - 1) as f32) / cols as f32;
+    let tall = m.dp(104.0);
+    let grid_top = top + m.dp(10.0);
+    let lines = entries.len().div_ceil(cols);
+    let mut c = sheet(cx, fitted(t, grid_top + (tall + gap) * lines as f32 + m.dp(24.0)), files::page(t));
+    let mut out = Vec::new();
+    if entries.is_empty() {
+        files::note(&mut c, t, f, l.pick(texts::files::NONE), None);
+    }
+    for (i, e) in entries.iter().enumerate() {
+        let (col, row) = (i % cols, i / cols);
+        let r = Rect::new(m.margin + (cell + gap) * col as f32, grid_top + (tall + gap) * row as f32, cell, tall);
+        let folder = matches!(e.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. });
+        c.fill_round_rect(r.x, r.y, r.w, r.h, m.dp(14.0), t.pal.card);
+        icons::glyph(
+            &mut c,
+            if folder { Icon::Folder } else { Icon::Log },
+            r.x + r.w / 2.0,
+            r.y + m.dp(40.0),
+            m.dp(30.0),
+            if folder { t.pal.accent } else { t.pal.subtitle },
+        );
+        c.text_center(&f.body, &e.name, r.x + r.w / 2.0, r.y + m.dp(78.0), m.dp(11.5), t.pal.text);
+        out.push(Hit { rect: r, action: Action::OpenEntry(i) });
+    }
+    Frame::new(t, c, out, title, top)
+}
+
+/// The folder in two panes: its folders on the left, its files on the right,
+/// both of the same read.
+pub fn files_twin(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::FILES_TWIN);
+    let top = m.content_top;
+    let entries = match &s.files.entries {
+        Ok(entries) => entries.as_slice(),
+        Err(why) => return file_view_note(cx, title, l.pick(texts::files::UNREADABLE), why),
+    };
+    let folders: Vec<usize> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| matches!(e.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. }))
+        .map(|(i, _)| i)
+        .collect();
+    let files_inside: Vec<usize> = (0..entries.len()).filter(|i| !folders.contains(i)).collect();
+    let gap = m.dp(8.0);
+    let pane_w = (m.w as f32 - m.margin * 2.0 - gap) / 2.0;
+    let head = m.dp(34.0);
+    let row_h = m.dp(52.0);
+    let body = top + m.dp(8.0);
+    let lines = folders.len().max(files_inside.len());
+    let mut c = sheet(cx, fitted(t, body + head + row_h * lines as f32 + m.dp(20.0)), files::page(t));
+    let mut out = Vec::new();
+    if entries.is_empty() {
+        files::note(&mut c, t, f, l.pick(texts::files::NONE), None);
+    }
+    let left = Rect::new(m.margin, body + head, pane_w, row_h * lines as f32 + m.dp(4.0));
+    let right = Rect::new(m.margin + pane_w + gap, body + head, pane_w, row_h * lines as f32 + m.dp(4.0));
+    c.fill_round_rect(left.x, left.y, left.w, left.h, m.dp(14.0), t.pal.card);
+    c.fill_round_rect(right.x, right.y, right.w, right.h, m.dp(14.0), t.pal.card);
+    c.text_vc(&f.value, l.pick(FILES_TWIN_FOLDERS), left.x + m.dp(12.0), body + head / 2.0, m.dp(12.0), t.pal.subtitle, None);
+    c.text_vc(&f.value, l.pick(FILES_TWIN_FILES), right.x + m.dp(12.0), body + head / 2.0, m.dp(12.0), t.pal.subtitle, None);
+    let place = |c: &mut Canvas, pane: &Rect, i: usize, e: &FileRow, folder: bool| {
+        let y = pane.y + row_h * i as f32;
+        icons::glyph(
+            c,
+            if folder { Icon::Folder } else { Icon::Log },
+            pane.x + m.dp(18.0),
+            y + row_h / 2.0,
+            m.dp(20.0),
+            if folder { t.pal.accent } else { t.pal.subtitle },
+        );
+        let tx = pane.x + m.dp(38.0);
+        let room = Some(pane.w - m.dp(46.0));
+        c.text_top(&f.body, &e.name, tx, y + m.dp(9.0), m.dp(13.0), t.pal.text, room);
+        let line = fmt::file_line(l, e, s.files.listed, s.zone());
+        c.text_top(&f.value, &line, tx, y + m.dp(28.0), m.dp(10.5), t.pal.subtitle, room);
+    };
+    for (k, i) in folders.iter().enumerate() {
+        place(&mut c, &left, k, &entries[*i], true);
+        out.push(Hit {
+            rect: Rect::new(left.x, left.y + row_h * k as f32, left.w, row_h),
+            action: Action::OpenEntry(*i),
+        });
+    }
+    for (k, i) in files_inside.iter().enumerate() {
+        place(&mut c, &right, k, &entries[*i], false);
+        out.push(Hit {
+            rect: Rect::new(right.x, right.y + row_h * k as f32, right.w, row_h),
+            action: Action::OpenEntry(*i),
+        });
+    }
+    Frame::new(t, c, out, title, top)
+}
+
+/// A file page's note in place of the entries, when they cannot be read.
+fn file_view_note(cx: &Ctx, title: &'static str, note: &str, why: &str) -> Frame {
+    let (t, f) = (cx.t, cx.f);
+    let top = t.m.content_top;
+    let mut c = page(cx);
+    files::note(&mut c, t, f, note, Some(why));
+    Frame::new(t, c, Vec::new(), title, top)
+}
+
+const FILES_TWIN_FOLDERS: Text = own("文件夹", "資料夾", "Folders");
+const FILES_TWIN_FILES: Text = own("文件", "檔案", "Files");
+
 /// A place's folders and the files in them that can be installed, to
 /// choose one. A USB drive's page waits for one to be plugged in, and the
 /// drive's files show as soon as it is.
@@ -3969,3 +4258,4 @@ mod tests {
         assert_eq!((0..2).map(|k| part_state(Lang::Hant, &r, k)).collect::<Vec<_>>(), ["正在還原 50%", "已驗證"]);
     }
 }
+

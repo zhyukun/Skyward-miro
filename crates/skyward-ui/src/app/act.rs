@@ -679,6 +679,33 @@ impl App {
                 self.open(Screen::SkySend);
                 return Vec::new();
             }
+            // A page is read over the network, so a network is joined first,
+            // and a bare name is read as http.
+            Action::BrowseStart => {
+                if self.state.browser.url.trim().is_empty() {
+                    self.say(l.pick(BROWSE_NEED_ADDRESS), now);
+                    return Vec::new();
+                }
+                if !self.state.share_online() {
+                    self.say(l.pick(BROWSE_NEED_NETWORK), now);
+                    return Vec::new();
+                }
+                return self.browse_typed();
+            }
+            Action::BrowseLink(i) => {
+                let Some(url) = self.state.browser.here().and_then(|page| page.links.get(i)).map(|link| link.url.clone()) else {
+                    return Vec::new();
+                };
+                if !self.state.share_online() {
+                    self.say(l.pick(BROWSE_NEED_NETWORK), now);
+                    return Vec::new();
+                }
+                return self.browse_to(url);
+            }
+            Action::BrowsePage(i) => {
+                let Some(url) = self.state.browser.history.iter().rev().nth(i).cloned() else { return Vec::new() };
+                return self.browse_to(url);
+            }
             Action::MassPick(k) => {
                 let mass = &mut self.state.mass;
                 if let Some(Ok(disks)) = &mass.disks {
@@ -707,6 +734,7 @@ impl App {
             Screen::Decrypt => &mut self.state.code,
             Screen::Rename => &mut self.state.new_name,
             Screen::SkyDownload => &mut self.state.sky_url,
+            Screen::BrowserMin => &mut self.state.browser.url,
             Screen::WlanPassword => &mut self.state.password,
             Screen::WlanAdd => {
                 let a = self.state.adding.as_mut().expect("the page adds a network");

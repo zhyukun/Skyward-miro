@@ -1,4 +1,5 @@
 use crate::backup;
+use crate::browse;
 use crate::decrypt::{self, Decryptor};
 use crate::filework;
 use crate::haptics::Haptics;
@@ -1250,6 +1251,8 @@ struct Pages<'a> {
     skyward_updater: Option<updates::Worker>,
     /// Taking a file from an address into internal storage.
     sky_downloader: Option<updates::Worker>,
+    /// Reading a page for the browser pages.
+    browser: Option<browse::Worker>,
     /// Serving the page the files are shared on: set to stop it.
     share: Option<Arc<AtomicBool>>,
     /// The terminal page's shell, from when the page first asks for one.
@@ -1468,6 +1471,7 @@ impl<'a> Pages<'a> {
             skyward_checker: None,
             skyward_updater: None,
             sky_downloader: None,
+            browser: None,
             share: None,
             shell: None,
             plugged: None,
@@ -1654,6 +1658,7 @@ impl<'a> Pages<'a> {
         self.updates_told(now)?;
         self.skyward_told(now)?;
         self.sky_download_told(now)?;
+        self.browse_told();
         self.decrypt_told(now)?;
         self.shell_told()?;
         self.take_in(drive_told, now)?;
@@ -1853,6 +1858,9 @@ impl<'a> Pages<'a> {
         if let Some(f) = &self.sky_downloader {
             fds.push(f.fd());
         }
+        if let Some(b) = &self.browser {
+            fds.push(b.fd());
+        }
         if let Some(s) = &self.systems_worker {
             fds.push(s.fd());
         }
@@ -1880,6 +1888,7 @@ impl<'a> Pages<'a> {
             || self.skyward_checker.is_some()
             || self.skyward_updater.is_some()
             || self.sky_downloader.is_some()
+            || self.browser.is_some()
             || systems_busy;
         let joining = self.app.state.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| matches!(j.stage, Joining::Joining | Joining::Addressing));
         let running = match &self.shell {
@@ -2413,6 +2422,33 @@ impl Pages<'_> {
         Ok(())
     }
 
+    /// Read the page at `url` for the browser pages, telling it with
+    /// [`skyward_ui::app::App::browsed`].
+    fn open_page(&mut self, url: String) -> Result<()> {
+        skyward_sys::kmsg(&format!("reading {url}"))?;
+        self.browser = Some(browse::Worker::start(url, self.servers.clone())?);
+        Ok(())
+    }
+
+    /// What reading a page told.
+    fn browse_told(&mut self) {
+        let told = self.browser.as_ref().map(browse::Worker::events).unwrap_or_default();
+        let mut ended = false;
+        for ev in told {
+            let browse::Event::Fetched(url, page) = ev;
+            let said = match &page {
+                Ok(page) => format!("{} lines at {}", page.text.len(), page.url),
+                Err(why) => format!("{url}: {why}"),
+            };
+            let _ = skyward_sys::kmsg(&format!("reading a page: {said}"));
+            self.app.browsed(url, page);
+            ended = true;
+        }
+        if ended {
+            self.browser = None;
+        }
+    }
+
     /// How opening the data partition, or a user's own files in it, ended.
     fn decrypt_told(&mut self, now: u64) -> Result<()> {
         let Some(ended) = self.decryptor.as_ref().and_then(Decryptor::ended) else { return Ok(()) };
@@ -2757,6 +2793,7 @@ impl Pages<'_> {
             Effect::StopSkywardUpdate => self.skyward_updater.as_ref().context("Skyward is not being updated")?.stop(),
             Effect::SkyDownload { url, path, pieces } => self.sky_download(url, path, pieces)?,
             Effect::StopSkyDownload => self.sky_downloader.as_ref().context("no file is being taken from an address")?.stop(),
+            Effect::Browse(url) => self.open_page(url)?,
             Effect::ShareStart => self.share_files(now)?,
             Effect::ShareStop => self.stop_sharing(),
             // Logs that cannot be saved are the page's to report;

@@ -45,6 +45,7 @@ use skyward_vab::{BootSlots, Hold, Slot, SnapshotState, Standing};
 
 mod act;
 mod backup;
+mod browser;
 mod decrypt;
 mod draw;
 mod entry;
@@ -76,6 +77,7 @@ mod wipe;
 mod wlan;
 
 pub use backup::*;
+pub use browser::*;
 pub use decrypt::*;
 pub use entry::*;
 pub use filesystem::*;
@@ -472,6 +474,13 @@ pub enum Action {
     TakeFolder,
     /// Leave the file page without taking a folder.
     CancelPick,
+    /// Open the address the browser's bar shows.
+    BrowseStart,
+    /// Open the link at this place on the page shown.
+    BrowseLink(usize),
+    /// Open the page at this place in the pages opened before, the newest
+    /// first.
+    BrowsePage(usize),
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),
@@ -574,6 +583,9 @@ pub enum Effect {
     Unmount(String),
     /// List the folder at this path for the file manager.
     ReadDir(String),
+    /// Read the page at this address for the browser pages, telling it with
+    /// [`App::browsed`].
+    Browse(String),
     /// List the folder at this path from the top of a place, to choose a
     /// file to install in, telling what it holds with [`App::set_place`].
     ReadPlace(Place, String),

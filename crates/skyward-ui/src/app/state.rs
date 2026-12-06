@@ -132,6 +132,8 @@ pub struct State {
     /// The folder files are shared from; empty for the one the runtime makes
     /// by default.
     pub share_folder: String,
+    /// The pages the browser pages read.
+    pub browser: Browser,
     /// The folder of internal storage a file to install is chosen in, its
     /// path from the top of the storage.
     pub storage: Folder,
@@ -315,6 +317,7 @@ impl Default for State {
             share: None,
             picking_folder: false,
             share_folder: String::new(),
+            browser: Browser::new(),
             traffic: Traffic::default(),
         }
     }
@@ -333,7 +336,7 @@ impl State {
     /// a place's to choose a file to install in.
     pub fn folder(&self, screen: Screen) -> &Folder {
         match screen {
-            Screen::Files => &self.files,
+            Screen::Files | Screen::FilesTwin | Screen::FilesList | Screen::FilesGrid => &self.files,
             Screen::Choose(Place::Storage) => &self.storage,
             Screen::Choose(Place::UsbDrive) => &self.drive,
             other => unreachable!("{other:?} lists no folder"),
@@ -342,7 +345,7 @@ impl State {
 
     pub(super) fn folder_mut(&mut self, screen: Screen) -> &mut Folder {
         match screen {
-            Screen::Files => &mut self.files,
+            Screen::Files | Screen::FilesTwin | Screen::FilesList | Screen::FilesGrid => &mut self.files,
             Screen::Choose(Place::Storage) => &mut self.storage,
             Screen::Choose(Place::UsbDrive) => &mut self.drive,
             other => unreachable!("{other:?} lists no folder"),

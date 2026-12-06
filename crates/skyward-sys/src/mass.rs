@@ -260,7 +260,9 @@ fn unmount_disk(disk: &str) -> Result<()> {
             continue;
         }
         let node = source.rsplit('/').next().unwrap_or_default();
-        if is_partition(disk, node) || (node.starts_with("dm-") && mapped_from(node, disk)) {
+        // A whole disk is taken down as well, for one mounted without a
+        // partition table.
+        if node == disk || is_partition(disk, node) || (node.starts_with("dm-") && mapped_from(node, disk)) {
             taken.push(Taken {
                 source: source.to_string(),
                 point: point.to_string(),
@@ -293,7 +295,8 @@ fn unmount_disk(disk: &str) -> Result<()> {
 }
 
 /// Put back every mount the handing over took down, so the recovery sees its
-/// partitions again without a restart.
+/// partitions again without a restart. The LUNs let their disks go as the
+/// kernel gets to it, so a mount that finds one still busy is tried again.
 fn remount_taken() {
     let taken: Vec<Taken> = match TAKEN.lock() {
         Ok(mut kept) => kept.drain(..).collect(),
@@ -301,19 +304,77 @@ fn remount_taken() {
     };
     for t in taken {
         let _ = fs::create_dir_all(&t.point);
-        let (Ok(source), Ok(point), Ok(fstype)) = (
-            std::ffi::CString::new(t.source.clone()),
-            std::ffi::CString::new(t.point.clone()),
-            std::ffi::CString::new(t.fstype.clone()),
-        ) else {
-            continue;
-        };
-        let flags = if t.options.split(',').any(|o| o == "ro") { libc::MS_RDONLY } else { 0 };
-        let done = unsafe { libc::mount(source.as_ptr(), point.as_ptr(), fstype.as_ptr(), flags, std::ptr::null()) };
-        if done != 0 {
-            eprintln!("mount {} back: {}", t.point, std::io::Error::last_os_error());
+        match mount_back(&t) {
+            Ok(()) => {
+                let _ = crate::kmsg(&format!("mass: {} is back on {}", t.source, t.point));
+            }
+            Err(why) => {
+                let _ = crate::kmsg(&format!("mass: {} stays off {}: {why}", t.source, t.point));
+            }
         }
     }
+}
+
+/// Mount one taken-down mount back as `/proc/mounts` had it, trying again
+/// while the disk is still held. The options are split into the flags the
+/// kernel takes apart from the mount and what the filesystem itself is told.
+fn mount_back(t: &Taken) -> Result<()> {
+    let (Ok(source), Ok(point), Ok(fstype)) = (
+        std::ffi::CString::new(t.source.clone()),
+        std::ffi::CString::new(t.point.clone()),
+        std::ffi::CString::new(t.fstype.clone()),
+    ) else {
+        bail!("a name with NUL in it");
+    };
+    let (flags, told) = flags_of(&t.options);
+    let data = std::ffi::CString::new(told).context("mount options with NUL in them")?;
+    let mut last = None;
+    // A LUN closing is done as the kernel's work runs, not by the write that
+    // closes it: a couple of seconds covers a disk that is still let go.
+    for attempt in 0..12 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let done = unsafe { libc::mount(source.as_ptr(), point.as_ptr(), fstype.as_ptr(), flags, data.as_ptr().cast()) };
+        if done == 0 {
+            return Ok(());
+        }
+        last = Some(std::io::Error::last_os_error());
+        if last.as_ref().is_some_and(|e| e.raw_os_error() != Some(libc::EBUSY)) {
+            break;
+        }
+    }
+    Err(anyhow::Error::new(last.unwrap_or_else(|| std::io::Error::from_raw_os_error(libc::EIO))))
+}
+
+/// The flags and the filesystem's own options in a `/proc/mounts` option
+/// list. What the virtual filesystem reads itself is taken out of the list;
+/// `seclabel` is left out, being what the kernel put there rather than a
+/// choice the mount can be given.
+fn flags_of(options: &str) -> (libc::c_ulong, String) {
+    let mut flags: libc::c_ulong = 0;
+    let mut told = Vec::new();
+    for option in options.split(',') {
+        match option {
+            "" => {}
+            "ro" => flags |= libc::MS_RDONLY,
+            "rw" => flags &= !libc::MS_RDONLY,
+            "nosuid" => flags |= libc::MS_NOSUID,
+            "nodev" => flags |= libc::MS_NODEV,
+            "noexec" => flags |= libc::MS_NOEXEC,
+            "noatime" => flags |= libc::MS_NOATIME,
+            "nodiratime" => flags |= libc::MS_NODIRATIME,
+            "relatime" => flags |= libc::MS_RELATIME,
+            "strictatime" => flags |= libc::MS_STRICTATIME,
+            "sync" => flags |= libc::MS_SYNCHRONOUS,
+            "dirsync" => flags |= libc::MS_DIRSYNC,
+            "lazytime" => flags |= libc::MS_LAZYTIME,
+            "silent" => flags |= libc::MS_SILENT,
+            "seclabel" => {}
+            other => told.push(other),
+        }
+    }
+    (flags, told.join(","))
 }
 
 /// Whether the device-mapper disk `dm` is made over `disk`.
@@ -390,5 +451,20 @@ mod tests {
         assert!(!is_partition("sda", "sdab"));
         assert!(!is_partition("sda", "sda"));
         assert!(!is_partition("sda", "sdb1"));
+    }
+
+    #[test]
+    fn the_options_of_a_mount_go_back_where_they_came_from() {
+        let (flags, told) = flags_of("rw,nosuid,nodev,noexec,relatime,seclabel,uid=1023,gid=1023");
+        assert_eq!(flags & libc::MS_RDONLY, 0);
+        assert_ne!(flags & libc::MS_NOSUID, 0);
+        assert_ne!(flags & libc::MS_NODEV, 0);
+        assert_ne!(flags & libc::MS_NOEXEC, 0);
+        assert_ne!(flags & libc::MS_RELATIME, 0);
+        assert_eq!(told, "uid=1023,gid=1023");
+        let (flags, told) = flags_of("ro,noatime");
+        assert_ne!(flags & libc::MS_RDONLY, 0);
+        assert_ne!(flags & libc::MS_NOATIME, 0);
+        assert_eq!(told, "");
     }
 }
