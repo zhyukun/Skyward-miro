@@ -1,5 +1,5 @@
 use crate::app::{
-    ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, BROWSE_ADDRESS, BROWSE_EMPTY, BROWSE_HINT, BROWSE_LINKS, BROWSE_LOADING,
+    ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, BROWSE_EMPTY, BROWSE_HINT, BROWSE_LINKS, BROWSE_LOADING,
     BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING, BROWSE_TABS_EMPTY, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
@@ -2004,7 +2004,6 @@ const TAKES_HINT: Text = own(
 
 const PLANNED: Text = own("打算做的事", "打算做的事", "What it will do");
 
-const EDIT_ADDRESS: Text = own("改地址", "改網址", "Change the address");
 
 const BROWSE_PLACE: Text = own("输入网址，如 example.com", "輸入網址，如 example.com", "Type an address, e.g. example.com");
 
@@ -2079,34 +2078,141 @@ pub fn sky_browser(cx: &Ctx) -> Frame {
     )
 }
 
-/// A page read over the network: the address bar, and the start of what the
-/// page says, with the reader page there for the rest of it.
+/// The browser's own bar: the address the page was read at, the mark that
+/// starts a search at its left and the mark that reads it again at its
+/// right, all in one pill as the stock browser puts them on its search
+/// page. Returns where the page below it begins, and the cursor in it.
+pub const BROWSE_TOP_DP: f32 = 66.0;
+/// How tall the marks at the foot of the reading pages are.
+pub const BROWSE_DOCK_DP: f32 = 84.0;
+
+fn browse_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, s: &State, out: &mut Vec<Hit>) -> (f32, Option<widgets::Caret>) {
+    let (m, b) = (&t.m, &s.browser);
+    let w = m.w as f32;
+    let top = widgets::search_layout(t).0.y;
+    let y = top + m.dp(6.0);
+    let h = m.dp(46.0);
+    let x = m.dp(10.0);
+    let pill = w - 2.0 * x;
+    let cy = y + h / 2.0;
+    let stroke = (m.dp(1.5)).max(1.0);
+    c.fill_round_rect(x, y, pill, h, h / 2.0, t.pal.search);
+    // The magnifier: a ring, and the handle under it.
+    let (gx, r) = (x + m.dp(21.0), m.dp(5.4));
+    c.stroke_circle(gx, cy - m.dp(1.0), r, stroke, t.pal.search_icon);
+    c.line(gx + r * 0.7, cy - m.dp(1.0) + r * 0.7, gx + r * 1.5, cy - m.dp(1.0) + r * 1.5, stroke, t.pal.search_icon);
+    // The refresh at the pill's other end: an arc, and its arrow's head.
+    let rx = x + pill - m.dp(22.0);
+    c.stroke_arc(rx, cy, r, -1.9, 4.4, stroke, t.pal.search_icon);
+    c.fill_convex(
+        &[(rx + r * 0.05, cy - r * 1.4), (rx + r * 0.95, cy - r * 0.55), (rx + r * 0.02, cy - r * 0.3)],
+        t.pal.search_icon,
+    );
+    // The address, cut at its end where the pill cannot hold it.
+    let left = gx + m.dp(13.0);
+    let room = (rx - m.dp(15.0) - left).max(m.dp(40.0));
+    let px = m.dp(13.5);
+    let (shown, ink) = match b.url.is_empty() {
+        true => (l.pick(BROWSE_PLACE).to_string(), t.pal.placeholder),
+        false => (head_fold(c, &f.heading, &b.url, px, room), t.pal.text),
+    };
+    c.text_vc(&f.heading, &shown, left, cy, px, ink, Some(room));
+    out.push(Hit { rect: Rect::new(x, y, pill - m.dp(44.0), h), action: Action::Open(Screen::BrowserMin) });
+    if !b.url.is_empty() && !b.opening {
+        out.push(Hit { rect: Rect::new(rx - m.dp(15.0), y, m.dp(37.0), h), action: Action::BrowseStart });
+    }
+    // The cursor sits where the next letter goes: after the address, and
+    // never past the end of the room the pill leaves it.
+    let mut caret = None;
+    if !b.url.is_empty() {
+        let typed: String = shown.trim_end_matches('…').to_string();
+        let at_x = (left + c.text_width(&f.heading, &typed, px)).min(rx - m.dp(16.0));
+        let at = widgets::caret_rect(t, at_x, cy - m.dp(9.0), cy + m.dp(9.0));
+        caret = Some(widgets::caret_over(at, |art, dx, dy| {
+            art.clear(t.pal.search);
+            widgets::draw_caret(art, t, Rect::new(at.x - dx, at.y - dy, at.w, at.h));
+        }));
+    }
+    (y + h + m.dp(8.0), caret)
+}
+
+/// `text` as much of its start as fits `room`, with a mark where it was cut.
+fn head_fold(c: &Canvas, face: &crate::font::Face, text: &str, px: f32, room: f32) -> String {
+    if c.text_width(face, text, px) <= room {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for cut in (1..chars.len()).rev() {
+        let mut shown: String = chars[..cut].iter().collect();
+        shown.push('…');
+        if c.text_width(face, &shown, px) <= room {
+            return shown;
+        }
+    }
+    "…".to_string()
+}
+
+/// The marks at the foot of the reading pages: the page read before, the
+/// address page, and the pages open. A mark with nothing to do is not drawn.
+fn browse_dock(t: &Theme, f: &Fonts, s: &State, here: Screen) -> (Canvas, Vec<Hit>) {
+    let m = &t.m;
+    let h = m.dp(BROWSE_DOCK_DP).ceil() as u32;
+    let mut c = Canvas::new(m.w, h);
+    c.clear(mix(t.pal.card, t.pal.bg, 0.15));
+    c.fill_rect(0.0, 0.0, m.w as f32, 1.0, t.pal.track);
+    let mut hits = Vec::new();
+    let (cy, size) = (m.dp(31.0), m.dp(19.0));
+    let stroke = (size * 0.1).max(1.0);
+    let slot = m.w as f32 / 3.0;
+    let ink = t.pal.text;
+    // The page read before: the one newest in the history but this one.
+    if s.browser.history.len() >= 2 {
+        let cx = slot / 2.0;
+        c.line(cx - size * 0.16, cy - size * 0.34, cx - size * 0.42, cy, stroke, ink);
+        c.line(cx - size * 0.42, cy, cx - size * 0.16, cy + size * 0.34, stroke, ink);
+        hits.push(Hit { rect: Rect::new(0.0, 0.0, slot, m.dp(BROWSE_DOCK_DP)), action: Action::BrowsePage(1) });
+    }
+    // The address page.
+    let cx = slot * 1.5;
+    let (rw, bh) = (size * 0.46, size * 0.34);
+    c.line(cx - rw, cy + size * 0.04, cx, cy - size * 0.42, stroke, ink);
+    c.line(cx, cy - size * 0.42, cx + rw, cy + size * 0.04, stroke, ink);
+    c.fill_rect(cx - rw, cy + size * 0.04, stroke, bh, ink);
+    c.fill_rect(cx + rw - stroke, cy + size * 0.04, stroke, bh, ink);
+    c.fill_rect(cx - rw, cy + size * 0.04 + bh - stroke, rw * 2.0, stroke, ink);
+    hits.push(Hit { rect: Rect::new(slot, 0.0, slot, m.dp(BROWSE_DOCK_DP)), action: Action::Open(Screen::BrowserMin) });
+    // The pages open, with how many, except on the page that lists them.
+    if here != Screen::BrowserTabs {
+        let cx = slot * 2.5;
+        c.stroke_round_rect(cx - size * 0.36, cy - size * 0.34, size * 0.54, size * 0.62, m.dp(2.0), stroke, ink);
+        c.stroke_round_rect(cx - size * 0.14, cy - size * 0.44, size * 0.5, size * 0.54, m.dp(2.0), stroke, ink);
+        if !s.browser.history.is_empty() {
+            let n = s.browser.history.len().to_string();
+            c.text_vc(&f.badge, &n, cx + size * 0.42, cy + size * 0.44, m.dp(8.0), t.pal.subtitle, None);
+        }
+        hits.push(Hit { rect: Rect::new(slot * 2.0, 0.0, slot, m.dp(BROWSE_DOCK_DP)), action: Action::Open(Screen::BrowserTabs) });
+    }
+    (c, hits)
+}
+
+/// The address page: the bar, and what came back at that address, with the
+/// keyboard below for the next one.
 pub fn browser_min(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
     let title = l.pick(crate::proto::BROWSER_MIN);
-    let top = m.content_top;
     let mut c = page(cx);
     let mut out = Vec::new();
-    let y = widgets::section_first(&mut c, t, f, top, l.pick(BROWSE_ADDRESS));
-    let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.browser.url);
-    if s.browser.url.is_empty() {
-        // An empty card alone reads as a broken box; the address it wants is
-        // written in it, where the cursor sits.
-        c.text_vc(&f.heading, l.pick(BROWSE_PLACE), m.margin + m.inner + m.dp(2.0), y + m.dp(28.0), m.row_title_px, t.pal.subtitle, None);
-    }
-    let open = widgets::list(&mut c, t, f, below + m.card_gap, &[Row::new(l.pick(BROWSE_OPEN))]);
-    out.extend(hits(&open.rows, &[Action::BrowseStart]));
+    let (top, caret) = browse_bar(&mut c, t, f, l, s, &mut out);
     // What came back, as much as the screen the keyboard leaves holds.
     let room = m.h as f32 - widgets::keyboard_height(t) - m.dp(24.0);
-    let mut y = open.bottom + m.dp(10.0);
+    let mut y = top + m.dp(4.0);
     if s.browser.opening {
         widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_LOADING));
     } else if let Some(why) = s.browser.failed() {
         widgets::paragraph(&mut c, t, f, y, why);
     } else if let Some(page) = s.browser.here() {
         if !page.title.is_empty() {
-            y = widgets::section(&mut c, t, f, y, l.pick(BROWSE_READING));
             y = widgets::paragraph(&mut c, t, f, y, &page.title);
         }
         for line in page.text.iter().take(6) {
@@ -2123,46 +2229,38 @@ pub fn browser_min(cx: &Ctx) -> Frame {
         widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_HINT));
     }
     keyboard_hits(&mut c, t, f, s, l.pick(BROWSE_OPEN), &mut out);
-    Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
+    Frame { caret, header: false, ..Frame::new(t, c, out, title, top) }
 }
 
-/// The page laid out to read: its address, its title, its words, and the
-/// links it offers at the end.
+/// The page laid out to read: its title, its words, and the links it offers
+/// at the end, under the bar and above the marks.
 pub fn browser_reader(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
     let title = l.pick(crate::proto::BROWSER_READER);
-    let top = m.content_top;
     let mut c = long_page(cx);
     let mut out = Vec::new();
-    let y = {
-        let shown = match &s.browser.url {
-            url if url.is_empty() => l.pick(BROWSE_HINT).to_string(),
-            url => url.clone(),
-        };
-        widgets::info_card(&mut c, t, f, top, &[(l.pick(BROWSE_ADDRESS), shown)])
-    };
-    let change = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(EDIT_ADDRESS))]);
-    out.push(Hit { rect: change.rows[0], action: Action::Open(Screen::BrowserMin) });
-    let mut y = change.bottom;
-    y = browser_page(&mut c, cx, y + m.dp(6.0), &mut out);
-    let c = fit(c, t, y);
-    Frame::new(t, c, out, title, top)
+    let (top, _) = browse_bar(&mut c, t, f, l, s, &mut out);
+    let y = browser_page(&mut c, cx, top + m.dp(4.0), &mut out);
+    let c = fit(c, t, y + m.dp(BROWSE_DOCK_DP));
+    let mut frame = Frame::new(t, c, out, title, top);
+    frame.header = false;
+    let (canvas, hits) = browse_dock(t, f, s, Screen::BrowserReader);
+    frame.dock = Some(Dock { canvas, hits });
+    frame
 }
 
-/// The pages opened before, newest first: one opens again where it was read.
+/// The pages opened before, newest first: one opens again where it was
+/// read, under the bar and above the marks.
 pub fn browser_tabs(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
     let title = l.pick(crate::proto::BROWSER_TABS);
-    let top = m.content_top;
     let mut c = long_page_rows(cx, s.browser.history.len() + 1);
     let mut out = Vec::new();
-    let change = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(EDIT_ADDRESS))]);
-    out.push(Hit { rect: change.rows[0], action: Action::Open(Screen::BrowserMin) });
-    let list_top = change.bottom + m.dp(8.0);
+    let (top, _) = browse_bar(&mut c, t, f, l, s, &mut out);
     let y = match s.browser.history.is_empty() {
-        true => widgets::footnote(&mut c, t, f, list_top + m.dp(2.0), l.pick(BROWSE_TABS_EMPTY)),
+        true => widgets::footnote(&mut c, t, f, top + m.dp(6.0), l.pick(BROWSE_TABS_EMPTY)),
         false => {
             let rows: Vec<Row> = s
                 .browser
@@ -2171,15 +2269,19 @@ pub fn browser_tabs(cx: &Ctx) -> Frame {
                 .rev()
                 .map(|url| Row::new(url.as_str()).icon(BLUE, Icon::Globe))
                 .collect();
-            let list = widgets::list(&mut c, t, f, list_top, &rows);
+            let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
             for (k, _) in s.browser.history.iter().rev().enumerate() {
                 out.push(Hit { rect: list.rows[k], action: Action::BrowsePage(k) });
             }
             list.bottom
         }
     };
-    let c = fit(c, t, y);
-    Frame::new(t, c, out, title, top)
+    let c = fit(c, t, y + m.dp(BROWSE_DOCK_DP));
+    let mut frame = Frame::new(t, c, out, title, top);
+    frame.header = false;
+    let (canvas, hits) = browse_dock(t, f, s, Screen::BrowserTabs);
+    frame.dock = Some(Dock { canvas, hits });
+    frame
 }
 
 /// What the page at the address says: its title, its lines, and the links on
