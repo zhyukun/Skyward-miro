@@ -2505,8 +2505,8 @@ impl Pages<'_> {
             Ok(None) => Err(self.app.state.lang.pick(BROWSE_OFFLINE_TOO_BIG).to_string()),
             Err(e) => Err(format!("{e:#}")),
         };
+        // A page from a file is read in the reader: `browsed` opens it.
         self.app.browsed(url, page);
-        self.app.open(Screen::BrowserReader);
         Ok(())
     }
 

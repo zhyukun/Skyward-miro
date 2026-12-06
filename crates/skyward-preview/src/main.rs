@@ -15,7 +15,7 @@ use skyward_ui::app::{
     Keys,
     MountFailure, MountRow, MassDisk, Part, PartKind, PartStop, Pick, Place, Region, Screen, Site, SkyDlEnd, SkyProgress, SkywardEnd, SkywardJob,
     SkywardStage, Source, State,
-    SystemChoice, SystemsWork, TermEnd, Touch, UsbDrive, UsbLink, SCREEN_OFF, listed,
+    SystemChoice, SystemsWork, Tab, TermEnd, Touch, UsbDrive, UsbLink, SCREEN_OFF, listed,
 };
 use skyward_ui::canvas::Drawn;
 use skyward_ui::widgets::{self, Bar, Bolt, Cap, Layer};
@@ -458,7 +458,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 223] = [
+    let pages: [PageShot; 224] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1082,7 +1082,36 @@ fn main() -> Result<()> {
         }),
         ("202-take-browser-reader-light", Screen::BrowserReader, false, &|_| {}),
         ("203-take-browser-tabs-light", Screen::BrowserTabs, false, &|app| {
-            app.set_files("/sdcard/Download".into(), Ok(sample_download()), LISTED);
+            app.browsed("https://bbs.gfan.com/forum-2-1.html".into(), Ok(read_page()));
+            let mut second = read_page();
+            second.title = "示例页面 Example Domain".into();
+            app.state.browser.tabs.push(Tab {
+                url: "https://example.com/a/very/long/address/that/folds".into(),
+                page: Some(Ok(second)),
+                hist: Vec::new(),
+            });
+            app.state.browser.tabs.push(Tab { url: "https://www.bing.com/search?q=miro".into(), page: None, hist: Vec::new() });
+            app.state.browser.at = 2;
+            app.state.browser.url = "https://www.bing.com/search?q=miro".into();
+            app.state.browser.page = None;
+            app.state.browser.opening = true;
+            app.state.browser.closed = vec![Tab { url: "https://dumps.tadiphone.dev".into(), page: None, hist: Vec::new() }];
+        }),
+        ("257-take-browser-tabs-dark", Screen::BrowserTabs, true, &|app| {
+            app.browsed("https://bbs.gfan.com/forum-2-1.html".into(), Ok(read_page()));
+            let mut second = read_page();
+            second.title = "示例页面 Example Domain".into();
+            app.state.browser.tabs.push(Tab {
+                url: "https://example.com/a/very/long/address/that/folds".into(),
+                page: Some(Ok(second)),
+                hist: Vec::new(),
+            });
+            app.state.browser.tabs.push(Tab { url: "https://www.bing.com/search?q=miro".into(), page: None, hist: Vec::new() });
+            app.state.browser.at = 2;
+            app.state.browser.url = "https://www.bing.com/search?q=miro".into();
+            app.state.browser.page = None;
+            app.state.browser.opening = true;
+            app.state.browser.closed = vec![Tab { url: "https://dumps.tadiphone.dev".into(), page: None, hist: Vec::new() }];
         }),
         ("204-take-files-twin-dark", Screen::FilesTwin, true, &|app| {
             app.set_files("/sdcard/Download".into(), Ok(sample_download()), LISTED);

@@ -615,6 +615,16 @@ pub enum Action {
     AdsSite,
     /// Put the count of what was taken out back to none.
     AdsClear,
+    /// A tab of its own, empty.
+    TabNew,
+    /// Bring the tab at this place to the front.
+    TabOpen(usize),
+    /// Close the tab at this place.
+    TabClose(usize),
+    /// Open the tab closed last again.
+    TabUndo,
+    /// Walk the tab in front one address back.
+    BrowseBack,
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),

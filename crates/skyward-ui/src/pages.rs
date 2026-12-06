@@ -5,6 +5,7 @@ use crate::app::{
     BROWSE_PRIVATE, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
     BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
     BROWSE_OFFLINE, BROWSE_OFFLINE_CLOSED, BROWSE_OFFLINE_EMPTY, BROWSE_OFFLINE_NOTE, BROWSE_OFFLINE_WHY,
+    BROWSE_TAB_CLOSE, BROWSE_TAB_NEW, BROWSE_TAB_NOTE, BROWSE_TAB_UNDO,
     BROWSE_ADS, BROWSE_ADS_BLOCK, BROWSE_ADS_CLEAR, BROWSE_ADS_COUNT, BROWSE_ADS_HERE, BROWSE_ADS_NOTE, BROWSE_ADS_SITE,
     BROWSE_SITE_ADD, BROWSE_SITE_FORGET, BROWSE_SITE_IDENTITY_SAME, BROWSE_SITE_PRIVATE, BROWSE_SITE_READER,
     host_of,
@@ -2224,12 +2225,12 @@ fn browse_dock(t: &Theme, f: &Fonts, s: &State, here: Screen) -> (Canvas, Vec<Hi
     let stroke = (size * 0.1).max(1.0);
     let slot = m.w as f32 / 3.0;
     let ink = t.pal.text;
-    // The page read before: the one newest in the history but this one.
-    if s.browser.history.len() >= 2 {
+    // The page read before in this tab: the way back it walked.
+    if s.browser.can_go_back() {
         let cx = slot / 2.0;
         c.line(cx - size * 0.16, cy - size * 0.34, cx - size * 0.42, cy, stroke, ink);
         c.line(cx - size * 0.42, cy, cx - size * 0.16, cy + size * 0.34, stroke, ink);
-        hits.push(Hit { rect: Rect::new(0.0, 0.0, slot, m.dp(BROWSE_DOCK_DP)), action: Action::BrowsePage(1) });
+        hits.push(Hit { rect: Rect::new(0.0, 0.0, slot, m.dp(BROWSE_DOCK_DP)), action: Action::BrowseBack });
     }
     // The address page.
     let cx = slot * 1.5;
@@ -2245,8 +2246,8 @@ fn browse_dock(t: &Theme, f: &Fonts, s: &State, here: Screen) -> (Canvas, Vec<Hi
         let cx = slot * 2.5;
         c.stroke_round_rect(cx - size * 0.36, cy - size * 0.34, size * 0.54, size * 0.62, m.dp(2.0), stroke, ink);
         c.stroke_round_rect(cx - size * 0.14, cy - size * 0.44, size * 0.5, size * 0.54, m.dp(2.0), stroke, ink);
-        if !s.browser.history.is_empty() {
-            let n = s.browser.history.len().to_string();
+        if s.browser.tabs.len() > 1 {
+            let n = s.browser.tabs.len().to_string();
             c.text_vc(&f.badge, &n, cx + size * 0.42, cy + size * 0.44, m.dp(8.0), t.pal.subtitle, None);
         }
         hits.push(Hit { rect: Rect::new(slot * 2.0, 0.0, slot, m.dp(BROWSE_DOCK_DP)), action: Action::Open(Screen::BrowserTabs) });
@@ -2424,26 +2425,44 @@ pub fn browser_tabs(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
     let title = l.pick(crate::proto::BROWSER_TABS);
-    let mut c = long_page_rows(cx, s.browser.history.len() + 1);
+    let mut c = long_page_rows(cx, s.browser.tabs.len() + 3);
     let mut out = Vec::new();
     let (top, _) = browse_bar(&mut c, t, f, l, s, &mut out);
-    let y = match s.browser.history.is_empty() {
-        true => widgets::footnote(&mut c, t, f, top + m.dp(6.0), l.pick(BROWSE_TABS_EMPTY)),
-        false => {
-            let rows: Vec<Row> = s
-                .browser
-                .history
-                .iter()
-                .rev()
-                .map(|url| Row::new(url.as_str()).icon(BLUE, Icon::Globe))
-                .collect();
-            let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
-            for (k, _) in s.browser.history.iter().rev().enumerate() {
-                out.push(Hit { rect: list.rows[k], action: Action::BrowsePage(k) });
+    let close = l.pick(BROWSE_TAB_CLOSE);
+    let rows: Vec<Row> = s
+        .browser
+        .tabs
+        .iter()
+        .enumerate()
+        .map(|(k, tab)| {
+            let here = k == s.browser.at;
+            let name = tab.title().unwrap_or_else(|| l.pick(BROWSE_TAB_NEW));
+            let row = Row::new(name)
+                .icon(if here { BLUE } else { t.pal.subtitle }, Icon::Globe)
+                .trail(Trail::Text(close));
+            // The address under the title, unless the title is the address.
+            match tab.title() {
+                Some(title) if !tab.url.trim().is_empty() && title != tab.url.trim() => row.subtitle(tab.url.as_str()),
+                _ => row,
             }
-            list.bottom
-        }
-    };
+        })
+        .collect();
+    let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
+    for (k, rect) in list.rows.iter().enumerate() {
+        let room = m.dp(72.0);
+        out.push(Hit { rect: Rect { w: (rect.w - room).max(m.dp(40.0)), ..*rect }, action: Action::TabOpen(k) });
+        out.push(Hit { rect: Rect { x: rect.x + rect.w - room, w: room, ..*rect }, action: Action::TabClose(k) });
+    }
+    let note = widgets::footnote(&mut c, t, f, list.bottom + m.dp(8.0), l.pick(BROWSE_TAB_NOTE));
+    let add = widgets::button(&mut c, t, f, note + m.dp(10.0), l.pick(BROWSE_TAB_NEW));
+    out.push(Hit { rect: add, action: Action::TabNew });
+    let mut y = add.y + add.h;
+    if !s.browser.closed.is_empty() {
+        let rows = [Row::new(l.pick(BROWSE_TAB_UNDO)).trail(Trail::None)];
+        let list = widgets::list(&mut c, t, f, y + m.dp(6.0), &rows);
+        out.push(Hit { rect: list.rows[0], action: Action::TabUndo });
+        y = list.bottom;
+    }
     let c = fit(c, t, y + m.dp(BROWSE_DOCK_DP));
     let mut frame = Frame::new(t, c, out, title, top);
     frame.back = false;

@@ -5,6 +5,40 @@ use super::*;
 use crate::app::own;
 use skyward_net::browse::{address, Link, Page};
 
+/// One page open, with the addresses walked inside it: what the bar shows
+/// while the tab is the one in front, what came back there, and the way
+/// back through it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tab {
+    pub url: String,
+    pub page: Option<Result<Page, String>>,
+    /// The addresses walked in this tab, oldest first, the one shown last.
+    pub hist: Vec<String>,
+}
+
+impl Tab {
+    pub fn empty() -> Tab {
+        Tab { url: String::new(), page: None, hist: Vec::new() }
+    }
+
+    /// What the tab is called where tabs are listed: its page's title, else
+    /// its address, else nothing at all.
+    pub fn title(&self) -> Option<&str> {
+        match &self.page {
+            Some(Ok(page)) if !page.title.trim().is_empty() => Some(page.title.trim()),
+            _ if !self.url.trim().is_empty() => Some(self.url.trim()),
+            _ => None,
+        }
+    }
+}
+
+/// How many tabs may be open at once.
+pub const TABS_MOST: usize = 12;
+/// How many closed tabs may be opened again.
+pub const TABS_CLOSED: usize = 6;
+/// How far back one tab remembers the way it came.
+pub const TABS_HIST: usize = 60;
+
 /// What the browser pages share: where the bar points, what came back, and
 /// what was shown before.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +53,13 @@ pub struct Browser {
     pub history: Vec<String>,
     /// The addresses kept to open again, the last one first.
     pub bookmarks: Vec<String>,
+    /// The tabs open, in the order they were opened. The one at `at` is what
+    /// the bar and the pages show.
+    pub tabs: Vec<Tab>,
+    /// Which of them is in front.
+    pub at: usize,
+    /// The tabs closed last, the newest first, kept to be opened again.
+    pub closed: Vec<Tab>,
 }
 
 /// The name a saved page is kept under: its title, cut of what a name may
@@ -241,7 +282,42 @@ fn escape(words: &str) -> String {
 
 impl Browser {
     pub fn new() -> Browser {
-        Browser { url: String::new(), page: None, opening: false, history: Vec::new(), bookmarks: Vec::new() }
+        Browser {
+            url: String::new(),
+            page: None,
+            opening: false,
+            history: Vec::new(),
+            bookmarks: Vec::new(),
+            tabs: vec![Tab::empty()],
+            at: 0,
+            closed: Vec::new(),
+        }
+    }
+
+    /// The tab in front.
+    pub fn at_tab(&self) -> &Tab {
+        self.tabs.get(self.at).unwrap_or(&self.tabs[0])
+    }
+
+    /// Whether the tab in front has an address to go back to.
+    pub fn can_go_back(&self) -> bool {
+        self.at_tab().hist.len() >= 2
+    }
+
+    /// Write the bar's address and page back into the tab they belong to,
+    /// before another tab is brought in front.
+    fn keep(&mut self) {
+        if let Some(tab) = self.tabs.get_mut(self.at) {
+            tab.url = self.url.clone();
+            tab.page = self.page.clone();
+        }
+    }
+
+    /// Bring the tab at `at` back into the bar and the pages.
+    fn wake(&mut self) {
+        let tab = self.tabs.get(self.at).cloned().unwrap_or_else(Tab::empty);
+        self.url = tab.url;
+        self.page = tab.page;
     }
 
     /// Keep the address the bar shows, once: whether it was kept now.
@@ -320,8 +396,10 @@ impl App {
     /// Open `url` in the browser pages.
     pub(super) fn browse_to(&mut self, url: String) -> Vec<Effect> {
         let Some(whole) = address(&url) else { return Vec::new() };
-        self.state.browser.url = whole.clone();
-        self.state.browser.opening = true;
+        let browser = &mut self.state.browser;
+        browser.url = whole.clone();
+        browser.opening = true;
+        browser.keep();
         self.refresh();
         let ua = self.identity_for(&whole).ua.to_string();
         vec![Effect::Browse { url: whole, ua }]
@@ -346,13 +424,37 @@ impl App {
         self.state.blocked_here = taken;
         let site = self.site(&host);
         let private = self.state.private || site.is_some_and(|site| site.private);
-        let reader = site.is_some_and(|site| site.reader);
+        // A page read from a file has nothing around it to show, so it is
+        // read in the reader whatever the site says.
+        let reader = site.is_some_and(|site| site.reader) || url.starts_with("file://");
         let browser = &mut self.state.browser;
-        browser.url = url.clone();
-        browser.page = Some(page);
-        browser.opening = false;
         if !private && !browser.history.iter().any(|h| h == &url) {
-            browser.history.push(url);
+            browser.history.push(url.clone());
+        }
+        // A page that answered for a tab left behind is put back in that
+        // tab, rather than in front of the one that took its place.
+        let at = match browser.tabs.iter().position(|tab| tab.url == url && tab.page.is_none()) {
+            Some(k) => k,
+            None => browser.at,
+        };
+        let behind = at != browser.at;
+        if let Some(tab) = browser.tabs.get_mut(at) {
+            tab.url = url.clone();
+            tab.page = Some(page);
+            if tab.hist.last() != Some(&url) {
+                tab.hist.push(url.clone());
+                let over = tab.hist.len().saturating_sub(TABS_HIST);
+                if over > 0 {
+                    tab.hist.drain(..over);
+                }
+            }
+        }
+        if !behind {
+            // The tab in front shows what came back for it.
+            let tab = browser.tabs[at].clone();
+            browser.url = tab.url;
+            browser.page = tab.page;
+            browser.opening = false;
         }
         self.refresh();
         if reader && self.screen() != Screen::BrowserReader {
@@ -362,6 +464,104 @@ impl App {
 }
 
 impl App {
+    /// A tab of its own, empty, brought to the front at once.
+    pub(super) fn tab_new(&mut self, now: u64) {
+        if self.state.browser.tabs.len() >= TABS_MOST {
+            self.say(self.state.lang.pick(BROWSE_TAB_FULL), now);
+            return;
+        }
+        let here = self.state.browser.at_tab();
+        if here.url.trim().is_empty() && here.page.is_none() {
+            return;
+        }
+        let browser = &mut self.state.browser;
+        browser.keep();
+        browser.tabs.insert(browser.at + 1, Tab::empty());
+        browser.at += 1;
+        browser.url.clear();
+        browser.page = None;
+        browser.opening = false;
+        self.refresh();
+    }
+
+    /// Bring the tab at `k` to the front.
+    pub(super) fn tab_open(&mut self, k: usize) {
+        if k >= self.state.browser.tabs.len() || k == self.state.browser.at {
+            return;
+        }
+        let browser = &mut self.state.browser;
+        browser.keep();
+        browser.at = k;
+        browser.wake();
+        browser.opening = false;
+        self.refresh();
+    }
+
+    /// Close the tab at `k`, the one in front moving to its neighbour. The
+    /// last tab is emptied rather than closed: one is always open.
+    pub(super) fn tab_close(&mut self, k: usize) {
+        if k >= self.state.browser.tabs.len() {
+            return;
+        }
+        let browser = &mut self.state.browser;
+        if browser.tabs.len() <= 1 {
+            browser.tabs[0] = Tab::empty();
+            browser.at = 0;
+            browser.url.clear();
+            browser.page = None;
+            browser.opening = false;
+            self.refresh();
+            return;
+        }
+        browser.keep();
+        let gone = browser.tabs.remove(k);
+        if gone.url.trim().is_empty() && gone.page.is_none() {
+            // An empty tab leaves nothing to open again.
+        } else {
+            browser.closed.insert(0, gone);
+            browser.closed.truncate(TABS_CLOSED);
+        }
+        if k < browser.at {
+            browser.at -= 1;
+        } else if browser.at >= browser.tabs.len() {
+            browser.at = browser.tabs.len() - 1;
+        }
+        browser.wake();
+        browser.opening = false;
+        self.refresh();
+    }
+
+    /// Open the tab closed last again, beside the one in front.
+    pub(super) fn tab_undo(&mut self, now: u64) {
+        if self.state.browser.closed.is_empty() {
+            return;
+        }
+        if self.state.browser.tabs.len() >= TABS_MOST {
+            self.say(self.state.lang.pick(BROWSE_TAB_FULL), now);
+            return;
+        }
+        let browser = &mut self.state.browser;
+        let tab = browser.closed.remove(0);
+        browser.keep();
+        browser.tabs.insert(browser.at + 1, tab);
+        browser.at += 1;
+        browser.wake();
+        browser.opening = false;
+        self.refresh();
+    }
+
+    /// Walk the tab in front one address back, where it came from.
+    pub(super) fn browse_back(&mut self) -> Vec<Effect> {
+        let at = self.state.browser.at;
+        let Some(tab) = self.state.browser.tabs.get_mut(at) else { return Vec::new() };
+        if tab.hist.len() < 2 {
+            return Vec::new();
+        }
+        tab.hist.pop();
+        let Some(prev) = tab.hist.last().cloned() else { return Vec::new() };
+        self.browse_to(prev)
+    }
+
     /// 隐身 on and off again: with it on, the pages read are not kept.
     pub(super) fn browse_private(&mut self, now: u64) {
         self.state.private = !self.state.private;
@@ -557,6 +757,16 @@ pub const BROWSE_LINKS: Text = own("页面里的链接", "頁面裡的連結", "
 pub const BROWSE_NEED_ADDRESS: Text = own("先输入一个地址", "先輸入一個位址", "Type an address first");
 pub const BROWSE_NEED_NETWORK: Text = own("先连上 Wi-Fi 才能打开网页", "先連上 Wi-Fi 才能開啟網頁", "Join a Wi-Fi network first");
 pub const BROWSE_TABS_EMPTY: Text = own("还没有打开过页面。", "還沒有開啟過頁面。", "No page has been opened yet.");
+
+pub const BROWSE_TAB_NEW: Text = own("新标签页", "新分頁", "New tab");
+pub const BROWSE_TAB_CLOSE: Text = own("关闭", "關閉", "Close");
+pub const BROWSE_TAB_UNDO: Text = own("撤销关闭的标签页", "復原關閉的分頁", "Reopen a closed tab");
+pub const BROWSE_TAB_FULL: Text = own("标签页到上限了：最多 12 个", "分頁到上限了：最多 12 個", "No more tabs: twelve at most");
+pub const BROWSE_TAB_NOTE: Text = own(
+    "点一行换到那个标签页，点右边的「关闭」收起它。",
+    "點一行換到那個分頁，點右邊的「關閉」收起它。",
+    "A row brings that tab to the front; the word beside it closes it.",
+);
 pub const BROWSE_READING: Text = own("正文", "正文", "The page");
 pub const BROWSE_OPEN_READER: Text = own("在阅读页看全文和链接", "在閱讀頁看全文和連結", "Read it all, and its links");
 /// 隐身: the mark the address bar carries while it is on, and what the
@@ -961,6 +1171,108 @@ mod tests {
                 Link { name: "Count".into(), url: "https://www.google-analytics.com/collect".into() },
             ],
         }
+    }
+
+    #[test]
+    fn a_page_read_from_a_file_opens_in_the_reader() {
+        let mut app = App::new(Screen::BrowserOffline, W, H, PPD);
+        app.state.data = Data::Open;
+        app.browsed("file:///sdcard/Download/a.html".into(), Ok(page()));
+        assert_eq!(app.screen(), Screen::BrowserReader, "a page from a file has nothing around it to show");
+    }
+
+    #[test]
+    fn a_new_tab_leaves_the_one_before_it_whole() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserTabs, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(page()));
+        tap(&mut app, &f, &i, Action::TabNew);
+        assert_eq!(app.state.browser.tabs.len(), 2, "another tab is open");
+        assert_eq!(app.state.browser.at, 1, "and it is the one in front");
+        assert!(app.state.browser.url.is_empty(), "with nothing in its bar yet");
+        assert_eq!(app.state.browser.tabs[0].url, "http://example.com", "the first keeps its page");
+        assert_eq!(app.state.browser.tabs[0].page.as_ref().unwrap().as_ref().unwrap().title, "Example");
+
+        app.browsed("http://bbs.gfan.com".into(), Ok(page()));
+        tap(&mut app, &f, &i, Action::TabOpen(0));
+        assert_eq!(app.state.browser.url, "http://example.com", "back in the first tab");
+        assert_eq!(app.state.browser.here().unwrap().title, "Example", "with its page");
+        assert_eq!(app.state.browser.tabs[1].url, "http://bbs.gfan.com", "and the second kept its own");
+    }
+
+    #[test]
+    fn closing_a_tab_moves_to_its_neighbour() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserTabs, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(page()));
+        tap(&mut app, &f, &i, Action::TabNew);
+        app.browsed("http://bbs.gfan.com".into(), Ok(page()));
+        tap(&mut app, &f, &i, Action::TabClose(1));
+        assert_eq!(app.state.browser.tabs.len(), 1, "one tab is left");
+        assert_eq!(app.state.browser.url, "http://example.com", "and it is the one before");
+        assert_eq!(app.state.browser.closed.len(), 1, "the one closed is kept");
+
+        tap(&mut app, &f, &i, Action::TabClose(0));
+        assert_eq!(app.state.browser.tabs.len(), 1, "the last tab is emptied, not closed");
+        assert!(app.state.browser.url.is_empty());
+        assert!(app.state.browser.here().is_none());
+    }
+
+    #[test]
+    fn the_tab_closed_last_comes_back() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserTabs, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(page()));
+        tap(&mut app, &f, &i, Action::TabNew);
+        app.browsed("http://bbs.gfan.com".into(), Ok(page()));
+        tap(&mut app, &f, &i, Action::TabClose(1));
+        tap(&mut app, &f, &i, Action::TabUndo);
+        assert_eq!(app.state.browser.tabs.len(), 2);
+        assert_eq!(app.state.browser.url, "http://bbs.gfan.com", "the tab comes back in front");
+        assert_eq!(app.state.browser.here().unwrap().title, "Example", "with its page");
+    }
+
+    #[test]
+    fn back_walks_the_tab_it_is_in() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(page()));
+        app.browsed("http://example.com/two".into(), Ok(page()));
+        assert!(app.state.browser.can_go_back(), "two addresses walked");
+        tap(&mut app, &f, &i, Action::BrowseBack);
+        assert_eq!(app.state.browser.url, "http://example.com", "back where it came from");
+        assert!(!app.state.browser.can_go_back(), "and no further");
+        assert!(app.state.browser.at_tab().hist.len() == 1, "the way back is walked once");
+    }
+
+    #[test]
+    fn a_page_that_answers_for_a_tab_left_behind_stays_there() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserTabs, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(page()));
+        tap(&mut app, &f, &i, Action::TabNew);
+        // The first tab is asked for another page, and the bar moves on
+        // before it answers.
+        app.state.browser.tabs[0].url = "http://example.com/slow".into();
+        app.state.browser.tabs[0].page = None;
+        app.browsed("http://bbs.gfan.com".into(), Ok(page()));
+        app.browsed("http://example.com/slow".into(), Ok(page()));
+        assert_eq!(app.state.browser.url, "http://bbs.gfan.com", "the tab in front keeps its page");
+        assert_eq!(app.state.browser.tabs[0].url, "http://example.com/slow", "the one behind takes its own");
+        assert!(app.state.browser.tabs[0].page.is_some());
+    }
+
+    #[test]
+    fn the_tabs_page_lists_what_is_open() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserTabs, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(page()));
+        app.tab_new(0);
+        app.browsed("http://bbs.gfan.com".into(), Ok(page()));
+        let frame = app.frame(&f, &i);
+        let rows: Vec<_> = frame.hits.iter().filter(|hit| matches!(hit.action, Action::TabOpen(_))).collect();
+        assert_eq!(rows.len(), 2, "a row for each tab");
+        assert!(frame.hits.iter().any(|hit| hit.action == Action::TabNew), "and one to open another");
     }
 
     #[test]

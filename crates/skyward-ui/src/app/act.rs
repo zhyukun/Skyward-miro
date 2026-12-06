@@ -884,6 +884,11 @@ impl App {
             Action::AdsToggle => self.ads_toggle(),
             Action::AdsSite => self.ads_site(now),
             Action::AdsClear => self.ads_clear(now),
+            Action::TabNew => self.tab_new(now),
+            Action::TabOpen(k) => self.tab_open(k),
+            Action::TabClose(k) => self.tab_close(k),
+            Action::TabUndo => self.tab_undo(now),
+            Action::BrowseBack => return self.browse_back(),
             Action::IdentityPick(k) => {
                 if k < IDENTITIES.len() && self.state.identity != k {
                     self.state.identity = k;
