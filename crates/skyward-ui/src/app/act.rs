@@ -830,6 +830,47 @@ impl App {
                 self.say(l.pick(BROWSE_HISTORY_CLEARED), now);
                 return Vec::new();
             }
+            Action::Soon => {
+                self.say(l.pick(BROWSE_SOON), now);
+                return Vec::new();
+            }
+            // The choices of a row of the browser's settings, opened over
+            // the page as the stock one opens them.
+            Action::SetChoice(k) => {
+                self.state.set_choice = if self.state.set_choice == Some(k) { None } else { Some(k) };
+                self.refresh();
+                return Vec::new();
+            }
+            Action::SetPick(k) => {
+                if self.state.set_choice.is_some() {
+                    self.state.bround = k.min(2);
+                    self.state.set_choice = None;
+                    self.refresh();
+                }
+                return Vec::new();
+            }
+            Action::BrowserRound => {
+                self.state.bround = (self.state.bround + 1) % 3;
+                self.refresh();
+                return Vec::new();
+            }
+            // The rows of the browser's settings: what works works, and the
+            // rest say plainly that they are not there yet.
+            Action::SetRow(k) => {
+                let group = match self.screen() {
+                    Screen::BrowserSet(g) => g,
+                    _ => 0,
+                };
+                if self.state.set_choice.is_some() {
+                    self.state.set_choice = None;
+                    self.refresh();
+                }
+                return match (group, k) {
+                    (0, 2) => self.act(Action::Open(Screen::SkyDownload), now),
+                    (1, 0) => self.act(Action::SetChoice(k), now),
+                    _ => self.act(Action::Soon, now),
+                };
+            }
             Action::MenuPage(k) => {
                 if k < MENU_PAGES && self.state.menu_page != k {
                     self.state.menu_page = k;
@@ -859,6 +900,7 @@ impl App {
                     Some(MenuAct::Toolbox) => return self.act(Action::Open(Screen::Toolbox), now),
                     Some(MenuAct::Reader) => return self.act(Action::Open(Screen::BrowserReader), now),
                     Some(MenuAct::Downloads) => return self.act(Action::Open(Screen::SkyDownload), now),
+                    Some(MenuAct::Settings) => return self.act(Action::Open(Screen::BrowserSettings), now),
                     Some(MenuAct::Close) => return self.back(now),
                     _ => {
                         self.say(l.pick(BROWSE_SOON), now);

@@ -26,6 +26,8 @@ pub enum MenuAct {
     Reader,
     /// SkyDownload's own page.
     Downloads,
+    /// The browser's own settings.
+    Settings,
     /// Leave the menu for the page it was opened on.
     Close,
     /// A cell that has nothing behind it yet.
@@ -64,7 +66,7 @@ pub const MENU: [[MenuItem; MENU_COLS]; MENU_PAGES * MENU_ROWS] = [
     ],
     [
         MenuItem { name: own("阅读模式", "閱讀模式", "Reader"), act: MenuAct::Reader },
-        MenuItem { name: own("设置", "設定", "Settings"), act: MenuAct::Soon },
+        MenuItem { name: own("设置", "設定", "Settings"), act: MenuAct::Settings },
         MenuItem { name: own("页内查找", "頁內尋找", "Find in page"), act: MenuAct::Soon },
         MenuItem { name: own("保存网页", "儲存網頁", "Save page"), act: MenuAct::Soon },
         MenuItem { name: own("离线页面", "離線頁面", "Offline page"), act: MenuAct::Soon },

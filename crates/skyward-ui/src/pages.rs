@@ -124,6 +124,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserTabs => browser_tabs(cx),
         Screen::BrowserLists => browser_lists(cx),
         Screen::BrowserMenu => browser_menu(cx),
+        Screen::BrowserSettings => browser_settings(cx),
+        Screen::BrowserSet(g) => browser_set(cx, g),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2100,7 +2102,12 @@ fn browse_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, s: &State, out: &mu
     let pill = w - 2.0 * x;
     let cy = y + h / 2.0;
     let stroke = (m.dp(1.5)).max(1.0);
-    c.fill_round_rect(x, y, pill, h, h / 2.0, t.pal.search);
+    let round = match s.bround {
+        0 => h / 2.0,
+        1 => m.dp(14.0),
+        _ => m.dp(4.0),
+    };
+    c.fill_round_rect(x, y, pill, h, round, t.pal.search);
     // The left end holds a clipboard where there is something to paste,
     // telling the pill can be pasted into, and otherwise the magnifier the
     // field is known by: a ring, and the handle under it.
@@ -2423,6 +2430,150 @@ fn browse_segments(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, names: &[&str],
         rects.push(Rect::new(x + cell * i as f32, y, cell, h));
     }
     rects
+}
+
+/// The browser's own settings, in the groups the stock browser keeps them
+/// in.
+pub fn browser_settings(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::BROWSER_SETTINGS);
+    let mut c = page(cx);
+    let top = m.content_top;
+    let rows = [
+        Row::new(l.pick(own("通用", "通用", "General")))
+            .icon(BLUE, Icon::Globe)
+            .subtitle(l.pick(own("搜索引擎、主页、下载", "搜尋引擎、首頁、下載", "Search, home, downloads"))),
+        Row::new(l.pick(own("定制", "自訂", "Look")))
+            .icon(PURPLE, Icon::Layers)
+            .subtitle(l.pick(own("地址栏圆角、配色、背景", "網址列圓角、配色、背景", "Bar, colours, background"))),
+        Row::new(l.pick(own("隐私", "隱私", "Privacy")))
+            .icon(SLATE, Icon::Lock)
+            .subtitle(l.pick(own("不跟踪、网站数据", "不追蹤、網站資料", "Tracking, site data"))),
+        Row::new(l.pick(own("高级", "進階", "Advanced")))
+            .icon(ORANGE, Icon::Gear)
+            .subtitle(l.pick(own("广告拦截、嗅探、标识", "廣告攔截、嗅探、識別", "Blocking, sniffing, identity"))),
+        Row::new(l.pick(own("关于", "關於", "About"))).icon(GREEN, Icon::More).subtitle(VERSION),
+    ];
+    let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
+    let out = hits(&list.rows, &[
+        Action::Open(Screen::BrowserSet(0)),
+        Action::Open(Screen::BrowserSet(1)),
+        Action::Open(Screen::BrowserSet(2)),
+        Action::Open(Screen::BrowserSet(3)),
+        Action::Open(Screen::BrowserSet(4)),
+    ]);
+    Frame::new(t, fit(c, t, list.bottom), out, title, top)
+}
+
+/// One group of the browser's settings, the rows it holds beside what each
+/// stands at.
+pub fn browser_set(cx: &Ctx, group: usize) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::BROWSER_SETTINGS);
+    let mut c = page(cx);
+    let top = m.content_top;
+    let rounds = [
+        l.pick(own("药丸", "藥丸", "Pill")),
+        l.pick(own("圆角", "圓角", "Rounded")),
+        l.pick(own("方角", "方角", "Square")),
+    ];
+    let yes = l.pick(own("开", "開", "On"));
+    let no = l.pick(own("关", "關", "Off"));
+    let none = l.pick(own("无", "無", "None"));
+    let (rows, acts, note) = match group {
+        1 => (
+            vec![
+                Row::new(l.pick(own("地址栏圆角", "網址列圓角", "Bar rounding"))).trail(Trail::Value(rounds[s.bround.min(2)])),
+                Row::new(l.pick(own("强调色", "強調色", "Accent"))).trail(Trail::Value(l.pick(own("蓝", "藍", "Blue")))),
+                Row::new(l.pick(own("背景图", "背景圖", "Background"))).trail(Trail::Value(none)),
+                Row::new(l.pick(own("收藏格", "收藏格", "Shortcuts"))).trail(Trail::Value(l.pick(own("4 × 2", "4 × 2", "4 × 2")))),
+            ],
+            vec![Action::SetRow(0), Action::SetRow(1), Action::SetRow(2), Action::SetRow(3)],
+            Some(own(
+                "圆角改的是三个浏览器页共用的那条地址栏，点了就能看到。",
+                "圓角改的是三個瀏覽器頁共用的那條網址列，點了就能看到。",
+                "The rounding is the one address bar all three browser pages share, and it changes as the row is tapped.",
+            )),
+        ),
+        2 => (
+            vec![
+                Row::new(l.pick(own("不跟踪", "不追蹤", "Do not track"))).trail(Trail::Value(yes)),
+                Row::new(l.pick(own("禁用 WebRTC", "停用 WebRTC", "Disable WebRTC"))).trail(Trail::Value(yes)),
+                Row::new(l.pick(own("清除网站数据", "清除網站資料", "Clear site data"))).trail(Trail::Arrow),
+                Row::new(l.pick(own("隐身标签页", "隱身分頁", "Private tabs"))).trail(Trail::Value(no)),
+            ],
+            vec![Action::SetRow(0), Action::SetRow(1), Action::SetRow(2), Action::SetRow(3)],
+            None,
+        ),
+        3 => (
+            vec![
+                Row::new(l.pick(own("广告拦截", "廣告攔截", "Ad blocking"))).trail(Trail::Value(yes)),
+                Row::new(l.pick(own("嗅探按钮", "嗅探按鈕", "Sniff button"))).trail(Trail::Value(no)),
+                Row::new(l.pick(own("返回手势翻页", "返回手勢翻頁", "Swipe to go back"))).trail(Trail::Value(yes)),
+                Row::new(l.pick(own("浏览器标识", "瀏覽器識別", "Identity"))).trail(Trail::Value(l.pick(own("默认", "預設", "Default")))),
+                Row::new(l.pick(own("自定义 CSS", "自訂 CSS", "Custom CSS"))).trail(Trail::Value(none)),
+            ],
+            vec![Action::SetRow(0), Action::SetRow(1), Action::SetRow(2), Action::SetRow(3), Action::SetRow(4)],
+            None,
+        ),
+        4 => (
+            vec![
+                Row::new(l.pick(own("版本", "版本", "Version"))).trail(Trail::Value(VERSION)),
+                Row::new(l.pick(own("使用协议", "使用條款", "Terms"))).trail(Trail::Arrow),
+                Row::new(l.pick(own("隐私政策", "隱私政策", "Privacy policy"))).trail(Trail::Arrow),
+                Row::new(l.pick(own("开源许可", "開源授權", "Licences"))).trail(Trail::Arrow),
+                Row::new(l.pick(own("构建名称", "建置名稱", "Build name"))).trail(Trail::Value(VERSION)),
+            ],
+            vec![Action::SetRow(0), Action::SetRow(1), Action::SetRow(2), Action::SetRow(3), Action::SetRow(4)],
+            Some(own(
+                "浏览器跟 Skyward 一同走，版本号就是上面这一个。",
+                "瀏覽器跟 Skyward 一同走，版本號就是上面這一個。",
+                "The browser ships with Skyward, and the version above is the one it shares.",
+            )),
+        ),
+        _ => (
+            vec![
+                Row::new(l.pick(own("搜索引擎", "搜尋引擎", "Search engine"))).trail(Trail::Value(l.pick(own("必应", "Bing", "Bing")))),
+                Row::new(l.pick(own("主页", "首頁", "Home page"))).trail(Trail::Value(l.pick(own("地址页", "網址頁", "Address page")))),
+                Row::new(l.pick(own("下载", "下載", "Downloads"))).trail(Trail::Value(l.pick(SKY_DOWNLOAD))),
+                Row::new(l.pick(own("新标签打开", "新分頁開啟", "Open in a new tab"))).trail(Trail::Value(no)),
+            ],
+            vec![Action::SetRow(0), Action::SetRow(1), Action::SetRow(2), Action::SetRow(3)],
+            None,
+        ),
+    };
+    let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
+    let mut out = hits(&list.rows, &acts);
+    // The row whose choices are open has them drawn over the page, the one
+    // taken ticked, as the stock one opens a list of them.
+    let mut y = list.bottom;
+    if group == 1
+        && s.set_choice == Some(0)
+        && let Some(row) = list.rows.first()
+    {
+        for (k, rect) in widgets::choices(&mut c, t, f, *row, &rounds, Some(s.bround), None).iter().enumerate() {
+            out.push(Hit { rect: *rect, action: Action::SetPick(k) });
+        }
+    }
+    if let Some(note) = note {
+        y = widgets::footnote(&mut c, t, f, y + m.dp(8.0), l.pick(note));
+    }
+    if group != 4 {
+        y = widgets::footnote(
+            &mut c,
+            t,
+            f,
+            y + m.dp(8.0),
+            l.pick(own(
+                "这一组里还没做的，点一下会说明还没做；已经接上的会直接改。",
+                "這一組裡還沒做的，點一下會說明還沒做；已經接上的會直接改。",
+                "A row not built yet says so when tapped; the ones wired up change as they are tapped.",
+            )),
+        );
+    }
+    Frame { ..Frame::new(t, fit(c, t, y), out, title, top) }
 }
 
 /// The browser's menu: the cells the stock one offers, ten to a page, each

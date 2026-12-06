@@ -233,6 +233,11 @@ pub enum Screen {
     BrowserLists,
     /// The browser's menu: ten cells to a page, as the stock one opens it.
     BrowserMenu,
+    /// The browser's own settings, in groups.
+    BrowserSettings,
+    /// One group of them: the general, the look, the privacy, the advanced,
+    /// the about.
+    BrowserSet(usize),
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
     SkyExplorer,
@@ -547,6 +552,16 @@ pub enum Action {
     MenuPage(usize),
     /// Carry out the menu's cell at this place.
     MenuDo(usize),
+    /// Carry out the setting at this place in the group the page shows.
+    SetRow(usize),
+    /// Turn the address bar's rounding to the next of those offered.
+    BrowserRound,
+    /// Open the choices of the setting at this place in the group shown.
+    SetChoice(usize),
+    /// Take this choice for the setting whose choices are open.
+    SetPick(usize),
+    /// Something the page offers that is not there yet.
+    Soon,
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),

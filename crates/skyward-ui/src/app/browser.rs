@@ -230,6 +230,28 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_open_a_group_at_a_time_and_one_row_changes_the_bar() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserSettings, W, H, PPD);
+        tap(&mut app, &f, &i, Action::Open(Screen::BrowserSet(1)));
+        assert_eq!(app.screen(), Screen::BrowserSet(1), "the look group opens");
+        tap(&mut app, &f, &i, Action::SetRow(0));
+        assert_eq!(app.state.set_choice, Some(0), "the choices open over the row");
+        tap(&mut app, &f, &i, Action::SetPick(2));
+        assert_eq!(app.state.bround, 2, "the rounding taken is the one the bar wears");
+        assert_eq!(app.state.set_choice, None, "and the choices close");
+    }
+
+    #[test]
+    fn a_setting_not_built_yet_says_so() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserSet(0), W, H, PPD);
+        tap(&mut app, &f, &i, Action::SetRow(0));
+        assert_eq!(app.screen(), Screen::BrowserSet(0), "the page stays");
+        assert_eq!(toast(&app), Some(app.state.lang.pick(BROWSE_SOON)));
+    }
+
+    #[test]
     fn a_page_that_could_not_be_read_says_why() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::BrowserReader, W, H, PPD);
