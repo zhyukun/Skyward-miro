@@ -94,6 +94,20 @@ pub fn identity(which: usize) -> &'static Identity {
     &IDENTITIES[which.min(IDENTITIES.len() - 1)]
 }
 
+/// The names a link ends with where it points at a file this machine can
+/// take and keep: archives, images, packages.
+const SNIFFABLE: [&str; 13] = ["zip", "7z", "rar", "tar", "gz", "xz", "zst", "img", "iso", "bin", "apk", "jar", "tgz"];
+
+/// Whether `url` names such a file, read by its last dot past the query.
+pub fn sniffable(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let last = path.rsplit('/').next().unwrap_or("");
+    match last.rsplit_once('.') {
+        Some((_, tail)) => SNIFFABLE.iter().any(|kind| tail.eq_ignore_ascii_case(kind)),
+        None => false,
+    }
+}
+
 /// Whether what was typed is an address rather than words to look up: it
 /// names a scheme, or holds a dot and no room between its parts.
 pub fn is_address(typed: &str) -> bool {
@@ -131,6 +145,14 @@ impl Browser {
 
     /// Keep the address the bar shows, once: whether it was kept now.
     /// The link at `k` of the page read, if the page holds that many.
+    /// The links on the page that name a file rather than a page: what the
+    /// sniff page offers to the downloads.
+    pub fn sniffed(&self) -> Vec<&Link> {
+        self.here()
+            .map(|page| page.links.iter().filter(|link| sniffable(&link.url)).collect())
+            .unwrap_or_default()
+    }
+
     pub fn link(&self, k: usize) -> Option<&Link> {
         self.here().and_then(|page| page.links.get(k))
     }
@@ -230,6 +252,18 @@ impl App {
         self.refresh();
     }
 
+    /// Hand the `k`th file the page names to the downloads, as the save cell
+    /// hands the page itself.
+    pub(super) fn browse_sniff_get(&mut self, k: usize, now: u64) -> Vec<Effect> {
+        let Some(link) = self.state.browser.sniffed().get(k).map(|link| (*link).clone()) else {
+            return Vec::new();
+        };
+        let name = name_of(&link.url);
+        let said = format!("{}{}", self.state.lang.pick(BROWSE_SNIFF_STARTED), name);
+        self.say(&said, now);
+        self.dl_push(link.url, name)
+    }
+
     /// Clear what the clear-data page has ticked, and say how many of the
     /// four went.
     pub(super) fn browse_clear(&mut self, now: u64) -> Vec<Effect> {
@@ -277,6 +311,16 @@ pub const BROWSE_OPEN_READER: Text = own("在阅读页看全文和链接", "在�
 pub const BROWSE_PRIVATE: Text = own("隐身", "隱身", "Private");
 pub const BROWSE_PRIVATE_ON: Text = own("隐身已开，读过的页不再记进历史", "隱身已開，讀過的頁不再記進歷史", "Private is on: the pages read are not kept");
 pub const BROWSE_PRIVATE_OFF: Text = own("隐身已关", "隱身已關", "Private is off");
+/// The page that offers the files a page names.
+pub const BROWSE_SNIFF: Text = own("嗅探", "嗅探", "Sniff");
+pub const BROWSE_SNIFF_EMPTY: Text = own("这一页没有能拿走的文件。", "這一頁沒有能拿走的檔案。", "The page names no file to take.");
+pub const BROWSE_SNIFF_NOTE: Text = own(
+    "这一页里的压缩包、映像、安装包都列在这里；点一行就交给下载，落进 Download。",
+    "這一頁裡的壓縮檔、映像、安裝包都列在這裡；點一行就交給下載，落進 Download。",
+    "The archives, images and packages the page names are listed here; a row hands that file to the downloads, which keep it in Download."
+);
+pub const BROWSE_SNIFF_STARTED: Text = own("已放进下载，存成 ", "已放進下載，存成 ", "Handed to the downloads as ");
+
 /// The page that picks what a site is told this browser is.
 pub const BROWSE_IDENTITY: Text = own("浏览器标识", "瀏覽器識別", "Identity");
 pub const BROWSE_IDENTITY_NONE: Text = own("不发送标识，网站只看到地址和这一次访问。", "不送出識別，網站只看到位址和這一次造訪。", "No identity is sent: the site sees the address, and the visit.");
@@ -500,6 +544,36 @@ mod tests {
         tap(&mut app, &f, &i, Action::ClearDo);
         assert_eq!(app.screen(), Screen::BrowserClear, "the page stays");
         assert_eq!(toast(&app), Some("一项都没选"));
+    }
+
+    #[test]
+    fn a_link_naming_a_file_is_what_the_sniff_page_offers() {
+        assert!(sniffable("https://a.example.com/dl/rom.zip"), "a zip is a file");
+        assert!(sniffable("https://a.example.com/dl/rom.ZIP?x=1"), "even with a query, and in any case");
+        assert!(sniffable("https://a.example.com/twrp.img"), "so is an image");
+        assert!(!sniffable("https://a.example.com/thread-1-1.html"), "a page is not");
+        assert!(!sniffable("https://a.example.com/zip"), "nor a folder by that name");
+    }
+
+    #[test]
+    fn the_sniff_page_hands_the_file_picked_to_the_downloads() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.state.data = Data::Open;
+        app.browsed("http://example.com".into(), Ok(Page { links: vec![
+            Link { name: "More".into(), url: "http://example.com/more".into() },
+            Link { name: "rom.zip".into(), url: "http://example.com/dl/rom.zip".into() },
+        ], ..page() }));
+        app.open(Screen::BrowserSniff);
+        app.refresh();
+        assert_eq!(app.state.browser.sniffed().len(), 1, "the zip the page names is offered");
+        let fx = tap(&mut app, &f, &i, Action::SniffGet(0));
+        assert_eq!(app.state.dl.tasks.len(), 1);
+        assert_eq!(app.state.dl.tasks[0].name, "rom.zip");
+        assert!(
+            matches!(fx.last(), Some(Effect::DlStart { path, .. }) if path == "Download/rom.zip"),
+            "it goes into the downloads folder"
+        );
     }
 
     #[test]

@@ -15,6 +15,8 @@ pub enum MenuAct {
     Clear,
     /// The page that picks the identity a site is told.
     Identity,
+    /// The page that offers the files a page names.
+    Sniff,
     /// Turn the night colours on, or off.
     Night,
     /// Show one of the three lists: the bookmarks, the history, the
@@ -96,7 +98,7 @@ pub const MENU: [[MenuItem; MENU_COLS]; MENU_PAGES * MENU_ROWS] = [
     [
         MenuItem { name: own("样式", "樣式", "Styles"), act: MenuAct::Soon },
         MenuItem { name: own("打印", "列印", "Print"), act: MenuAct::Soon },
-        MenuItem { name: own("嗅探", "嗅探", "Sniff"), act: MenuAct::Soon },
+        MenuItem { name: own("嗅探", "嗅探", "Sniff"), act: MenuAct::Sniff },
         MenuItem { name: own("下载列表", "下載清單", "Download list"), act: MenuAct::Downloads },
         MenuItem { name: own("关于", "關於", "About"), act: MenuAct::Soon },
     ],

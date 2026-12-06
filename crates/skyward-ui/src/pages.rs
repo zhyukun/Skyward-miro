@@ -4,7 +4,7 @@ use crate::app::{
     BROWSE_CLEAR_HISTORY, BROWSE_CLEAR_NOTE, BROWSE_DOWNLOADS, BROWSE_DOWNLOADS_EMPTY,
     BROWSE_PRIVATE, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
     BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
-    BROWSE_PRIVACY, BROWSE_PRIVACY_PARA, BROWSE_TERMS, BROWSE_TERMS_PARA, BROWSE_IDENTITY, BROWSE_IDENTITY_NONE, IDENTITIES, identity,
+    BROWSE_PRIVACY, BROWSE_PRIVACY_PARA, BROWSE_TERMS, BROWSE_TERMS_PARA, BROWSE_IDENTITY, BROWSE_IDENTITY_NONE, BROWSE_SNIFF, BROWSE_SNIFF_EMPTY, BROWSE_SNIFF_NOTE, IDENTITIES, identity,
     BROWSE_MENU, BROWSE_TABS_EMPTY, ENGINES, BROWSE_TO_DOWNLOADS, MENU, MENU_COLS, MENU_PAGES, MENU_ROWS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
@@ -135,6 +135,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserTerms => browser_terms(cx),
         Screen::BrowserPrivacy => browser_privacy(cx),
         Screen::BrowserIdentity => browser_identity(cx),
+        Screen::BrowserSniff => browser_sniff(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2552,6 +2553,27 @@ fn browse_segments(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, names: &[&str],
         rects.push(Rect::new(x + cell * i as f32, y, cell, h));
     }
     rects
+}
+
+/// The files a page names, offered to the downloads one row at a time.
+pub fn browser_sniff(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(BROWSE_SNIFF);
+    let mut c = page(cx);
+    let top = m.content_top;
+    let files = s.browser.sniffed();
+    let (y, out) = match files.is_empty() {
+        true => (widgets::footnote(&mut c, t, f, top + m.dp(8.0), l.pick(BROWSE_SNIFF_EMPTY)), Vec::new()),
+        false => {
+            let rows: Vec<Row> = files.iter().map(|link| Row::new(link.name.as_str()).subtitle(link.url.as_str()).trail(Trail::Arrow)).collect();
+            let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
+            let acts: Vec<Action> = (0..files.len()).map(Action::SniffGet).collect();
+            let note = widgets::footnote(&mut c, t, f, list.bottom + m.dp(8.0), l.pick(BROWSE_SNIFF_NOTE));
+            (note, hits(&list.rows, &acts))
+        }
+    };
+    Frame::new(t, fit(c, t, y), out, title, top)
 }
 
 /// The identities a site can be told this browser is: the one worn

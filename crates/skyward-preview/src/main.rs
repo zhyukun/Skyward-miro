@@ -458,7 +458,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 217] = [
+    let pages: [PageShot; 218] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1123,6 +1123,12 @@ fn main() -> Result<()> {
         }),
         ("245-take-browser-info-light", Screen::BrowserInfo, false, &|app| {
             app.browsed("https://bbs.gfan.com/forum-2-1.html".into(), Ok(read_page()));
+        }),
+        ("251-take-browser-sniff-light", Screen::BrowserSniff, false, &|app| {
+            let mut page = read_page();
+            page.links.push(skyward_net::browse::Link { name: "rom.zip".into(), url: "https://a.example.com/dl/rom.zip".into() });
+            page.links.push(skyward_net::browse::Link { name: "twrp.img".into(), url: "https://a.example.com/dl/twrp.img".into() });
+            app.browsed("https://bbs.gfan.com/forum-2-1.html".into(), Ok(page));
         }),
         ("250-take-browser-identity-light", Screen::BrowserIdentity, false, &|app| app.state.identity = 1),
         ("248-take-browser-terms-light", Screen::BrowserTerms, false, &|_| {}),

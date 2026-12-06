@@ -873,6 +873,7 @@ impl App {
                 return Vec::new();
             }
             Action::ClearDo => return self.browse_clear(now),
+            Action::SniffGet(k) => return self.browse_sniff_get(k, now),
             Action::IdentityPick(k) => {
                 if k < IDENTITIES.len() && self.state.identity != k {
                     self.state.identity = k;
@@ -960,6 +961,10 @@ impl App {
                     Some(MenuAct::Identity) => {
                         self.back(now);
                         return self.act(Action::Open(Screen::BrowserIdentity), now);
+                    }
+                    Some(MenuAct::Sniff) => {
+                        self.back(now);
+                        return self.act(Action::Open(Screen::BrowserSniff), now);
                     }
                     Some(MenuAct::Bookmark) => return self.act(Action::BookmarkAdd, now),
                     Some(MenuAct::Copy) => return self.act(Action::ClipCopy, now),

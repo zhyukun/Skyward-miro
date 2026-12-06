@@ -245,6 +245,7 @@ pub enum Screen {
     BrowserClear,
     BrowserTerms,
     BrowserIdentity,
+    BrowserSniff,
     BrowserPrivacy,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
@@ -584,6 +585,8 @@ pub enum Action {
     ClearDo,
     /// Wear the identity at this place in the list.
     IdentityPick(usize),
+    /// Hand the file at this place in the sniffed list to the downloads.
+    SniffGet(usize),
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),
