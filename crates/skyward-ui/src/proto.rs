@@ -27,6 +27,7 @@ pub const BROWSER_READER: Text = own("浏览器 · 阅读", "瀏覽器 · 閱讀
 pub const BROWSER_TABS: Text = own("浏览器 · 多标签", "瀏覽器 · 多分頁", "Browser · Tabs");
 pub const BROWSER_LISTS: Text = own("浏览器 · 书签与历史", "瀏覽器 · 書籤與歷史", "Browser · Bookmarks and history");
 pub const BROWSER_MENU: Text = own("浏览器 · 菜单", "瀏覽器 · 選單", "Browser · Menu");
+pub const BROWSER_LOOK: Text = own("浏览器 · 外观", "瀏覽器 · 外觀", "Browser · Look");
 pub const BROWSER_SETTINGS: Text = own("浏览器 · 设置", "瀏覽器 · 設定", "Browser · Settings");
 pub const FILES_TWIN: Text = own("文件管理 · 双栏", "檔案管理 · 雙欄", "Files · Two panes");
 pub const FILES_LIST: Text = own("文件管理 · 单栏", "檔案管理 · 單欄", "Files · One list");

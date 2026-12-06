@@ -126,6 +126,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserMenu => browser_menu(cx),
         Screen::BrowserSettings => browser_settings(cx),
         Screen::BrowserSet(g) => browser_set(cx, g),
+        Screen::BrowserLook => browser_look(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2098,16 +2099,22 @@ fn browse_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, s: &State, out: &mu
     let top = widgets::search_layout(t).0.y;
     let y = top + m.dp(6.0);
     let h = m.dp(46.0);
-    let x = m.dp(10.0);
+    let look = &s.look;
+    let x = m.dp(4.0) + look.wide.clamp(0.0, 1.0) * m.dp(12.0);
     let pill = w - 2.0 * x;
     let cy = y + h / 2.0;
     let stroke = (m.dp(1.5)).max(1.0);
-    let round = match s.bround {
-        0 => h / 2.0,
-        1 => m.dp(14.0),
-        _ => m.dp(4.0),
-    };
-    c.fill_round_rect(x, y, pill, h, round, t.pal.search);
+    // How round, how solid, and how thick an edge the look page leaves it:
+    // a pill at one end of the rounding span and a plain square at the
+    // other, its fill fading to just past half as the solid goes down.
+    let round = m.dp(4.0) + look.round.clamp(0.0, 1.0) * (h / 2.0 - m.dp(4.0));
+    let solid = look.solid.clamp(0.0, 1.0);
+    let fill = t.pal.search.with_alpha((255.0 * (0.55 + 0.45 * solid)).min(255.0) as u8);
+    c.fill_round_rect(x, y, pill, h, round, fill);
+    let edge = look.edge.clamp(0.0, 1.0) * m.dp(2.0);
+    if edge >= 0.4 {
+        c.stroke_round_rect(x, y, pill, h, round, edge, t.pal.search_icon.with_alpha(110));
+    }
     // The left end holds a clipboard where there is something to paste,
     // telling the pill can be pasted into, and otherwise the magnifier the
     // field is known by: a ring, and the handle under it.
@@ -2131,7 +2138,7 @@ fn browse_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, s: &State, out: &mu
     // The address, cut at its end where the pill cannot hold it.
     let left = gx + m.dp(13.0);
     let room = (rx - m.dp(15.0) - left).max(m.dp(40.0));
-    let px = m.dp(13.5);
+    let px = m.dp(13.5) + look.face.clamp(0.0, 1.0) * m.dp(5.0);
     let (shown, ink) = match b.url.is_empty() {
         true => (l.pick(BROWSE_PLACE).to_string(), t.pal.placeholder),
         false => (head_fold(c, &f.heading, &b.url, px, room), t.pal.text),
@@ -2474,27 +2481,22 @@ pub fn browser_set(cx: &Ctx, group: usize) -> Frame {
     let title = l.pick(crate::proto::BROWSER_SETTINGS);
     let mut c = page(cx);
     let top = m.content_top;
-    let rounds = [
-        l.pick(own("药丸", "藥丸", "Pill")),
-        l.pick(own("圆角", "圓角", "Rounded")),
-        l.pick(own("方角", "方角", "Square")),
-    ];
     let yes = l.pick(own("开", "開", "On"));
     let no = l.pick(own("关", "關", "Off"));
     let none = l.pick(own("无", "無", "None"));
     let (rows, acts, note) = match group {
         1 => (
             vec![
-                Row::new(l.pick(own("地址栏圆角", "網址列圓角", "Bar rounding"))).trail(Trail::Value(rounds[s.bround.min(2)])),
+                Row::new(l.pick(own("外观", "外觀", "Look"))).trail(Trail::Arrow),
                 Row::new(l.pick(own("强调色", "強調色", "Accent"))).trail(Trail::Value(l.pick(own("蓝", "藍", "Blue")))),
                 Row::new(l.pick(own("背景图", "背景圖", "Background"))).trail(Trail::Value(none)),
                 Row::new(l.pick(own("收藏格", "收藏格", "Shortcuts"))).trail(Trail::Value(l.pick(own("4 × 2", "4 × 2", "4 × 2")))),
             ],
             vec![Action::SetRow(0), Action::SetRow(1), Action::SetRow(2), Action::SetRow(3)],
             Some(own(
-                "圆角改的是三个浏览器页共用的那条地址栏，点了就能看到。",
-                "圓角改的是三個瀏覽器頁共用的那條網址列，點了就能看到。",
-                "The rounding is the one address bar all three browser pages share, and it changes as the row is tapped.",
+                "外观改的是三个浏览器页共用的那条地址栏，改一点看一点。",
+                "外觀改的是三個瀏覽器頁共用的那條網址列，改一點看一點。",
+                "The look is the one address bar all three browser pages share, and it changes as the sliders move.",
             )),
         ),
         2 => (
@@ -2552,7 +2554,6 @@ pub fn browser_set(cx: &Ctx, group: usize) -> Frame {
     let engines: Vec<&str> = ENGINES.iter().map(|engine| l.pick(engine.name)).collect();
     let (names, chosen): (&[&str], usize) = match (group, s.set_choice) {
         (0, Some(0)) => (&engines, s.engine.min(ENGINES.len() - 1)),
-        (1, Some(0)) => (&rounds, s.bround.min(2)),
         _ => (&[], 0),
     };
     if let Some(row) = list.rows.first().filter(|_| !names.is_empty()) {
@@ -2577,6 +2578,82 @@ pub fn browser_set(cx: &Ctx, group: usize) -> Frame {
         );
     }
     Frame { ..Frame::new(t, fit(c, t, y), out, title, top) }
+}
+
+/// The look of the address bar: a card holding the bar as it stands, and
+/// the five sliders that shape it, each with what it stands at beside it.
+pub fn browser_look(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::BROWSER_LOOK);
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let (x, right) = (m.margin, m.w as f32 - m.margin);
+    let look = &s.look;
+    // The bar as it stands, in a card of its own: drawn the way the three
+    // browser pages draw it, so a slider shows before it is let go.
+    let card_h = m.dp(118.0);
+    c.fill_round_rect(x, top, right - x, card_h, m.card_radius, t.pal.card);
+    let (bx, by, bw, bh) = (x + m.dp(12.0), top + m.dp(14.0), right - x - m.dp(24.0), m.dp(46.0));
+    let round = m.dp(4.0) + look.round.clamp(0.0, 1.0) * (bh / 2.0 - m.dp(4.0));
+    let solid = look.solid.clamp(0.0, 1.0);
+    let fill = t.pal.search.with_alpha((255.0 * (0.55 + 0.45 * solid)).min(255.0) as u8);
+    c.fill_round_rect(bx, by, bw, bh, round, fill);
+    let edge = look.edge.clamp(0.0, 1.0) * m.dp(2.0);
+    if edge >= 0.4 {
+        c.stroke_round_rect(bx, by, bw, bh, round, edge, t.pal.search_icon.with_alpha(110));
+    }
+    let px = m.dp(13.5) + look.face.clamp(0.0, 1.0) * m.dp(5.0);
+    c.text_vc(&f.heading, "skyward.example", bx + m.dp(14.0), by + bh / 2.0, px, t.pal.text, Some(bw - m.dp(70.0)));
+    // A line or two of what a page holds, so the card reads as a page and
+    // not as a bar on nothing.
+    let mut line = top + m.dp(72.0);
+    for width in [0.42f32, 0.62, 0.34] {
+        c.fill_round_rect(bx + m.dp(2.0), line, bw * width, m.dp(9.0), m.dp(4.5), t.pal.track);
+        line += m.dp(14.0);
+    }
+    let mut y = top + card_h + m.dp(12.0);
+    let rows: [(Text, String, f32, f32, Slider); 5] = [
+        (own("圆角", "圓角", "Rounding"), format!("{:.0} dp", 4.0 + look.round * 19.0), 4.0 + look.round * 19.0, look.round, Slider::BarRound),
+        (own("不透明度", "不透明度", "Opacity"), format!("{:.0} %", 55.0 + solid * 45.0), 55.0 + solid * 45.0, solid, Slider::BarSolid),
+        (own("描边", "描邊", "Edge"), format!("{:.1} dp", look.edge * 2.0), look.edge * 2.0, look.edge, Slider::BarEdge),
+        (own("宽度", "寬度", "Width"), format!("{:.0} dp", 4.0 + look.wide * 12.0), 4.0 + look.wide * 12.0, look.wide, Slider::BarWide),
+        (own("字号", "字號", "Type size"), format!("{:.1} px", 13.5 + look.face * 5.0), 13.5 + look.face * 5.0, look.face, Slider::BarFace),
+    ];
+    for (name, text, _, level, which) in rows {
+        let track = look_slider(&mut c, t, f, y, l.pick(name), &text, level);
+        out.push(Hit { rect: track, action: Action::Slider(which) });
+        y += m.dp(74.0) + m.dp(10.0);
+    }
+    y = widgets::footnote(
+        &mut c,
+        t,
+        f,
+        y + m.dp(2.0),
+        l.pick(own(
+            "改的是三个浏览器页共用的那条地址栏；按住滑块拖也行。",
+            "改的是三個瀏覽器頁共用的那條網址列；按住滑桿拖也行。",
+            "The bar all three browser pages share is what changes; a slider can be dragged too.",
+        )),
+    );
+    Frame { ..Frame::new(t, fit(c, t, y), out, title, top) }
+}
+
+/// One slider of the look page: its name and what it stands at over a track
+/// in a card of its own. The track is where a finger works it.
+fn look_slider(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, label: &str, value: &str, level: f32) -> Rect {
+    let m = &t.m;
+    let (x, right) = (m.margin, m.w as f32 - m.margin);
+    let h = m.dp(74.0);
+    c.fill_round_rect(x, top, right - x, h, m.card_radius, t.pal.card);
+    let cy = top + m.dp(25.0);
+    c.text_vc(&f.heading, label, x + m.dp(18.0), cy, m.account_title_px, t.pal.text, None);
+    let vw = c.text_width(&f.value, value, m.account_title_px);
+    c.text_vc(&f.value, value, right - m.dp(18.0) - vw, cy, m.account_title_px, t.pal.subtitle, None);
+    let track = Rect::new(x + m.inner, top + m.dp(46.0), right - x - m.inner * 2.0, m.slider_h);
+    widgets::slider(c, t, track.x, track.y, track.w, level);
+    track
 }
 
 /// The browser's menu: the cells the stock one offers, ten to a page, each

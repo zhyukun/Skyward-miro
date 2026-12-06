@@ -11,6 +11,16 @@ pub enum Slider {
     Brightness,
     /// How strongly the motor taps.
     Vibration,
+    /// How round the browser's address bar is.
+    BarRound,
+    /// How solid it is, its fill fading as this goes down.
+    BarSolid,
+    /// How thick its edge.
+    BarEdge,
+    /// How far it stands off the sides of the page.
+    BarWide,
+    /// How large the address is set in it.
+    BarFace,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -388,6 +398,11 @@ impl App {
         match which {
             Slider::Brightness => self.state.brightness,
             Slider::Vibration => self.state.vibration,
+            Slider::BarRound => self.state.look.round,
+            Slider::BarSolid => self.state.look.solid,
+            Slider::BarEdge => self.state.look.edge,
+            Slider::BarWide => self.state.look.wide,
+            Slider::BarFace => self.state.look.face,
         }
     }
 
@@ -397,6 +412,11 @@ impl App {
         let value = match which {
             Slider::Brightness => &mut self.state.brightness,
             Slider::Vibration => &mut self.state.vibration,
+            Slider::BarRound => &mut self.state.look.round,
+            Slider::BarSolid => &mut self.state.look.solid,
+            Slider::BarEdge => &mut self.state.look.edge,
+            Slider::BarWide => &mut self.state.look.wide,
+            Slider::BarFace => &mut self.state.look.face,
         };
         *value = level.clamp(if which == Slider::Brightness { MIN_BRIGHTNESS } else { 0.0 }, 1.0);
         let value = *value;

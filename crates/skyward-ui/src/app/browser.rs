@@ -168,6 +168,7 @@ pub const BROWSE_HISTORY_CLEARED: Text = own("历史已清除", "歷史已清除
 mod tests {
     use super::*;
     use crate::app::testing::*;
+    use crate::app::Slider;
     use skyward_net::browse::Link;
 
     fn page() -> Page {
@@ -283,16 +284,26 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_open_a_group_at_a_time_and_one_row_changes_the_bar() {
+    fn the_look_group_opens_a_page_whose_sliders_shape_the_bar() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::BrowserSettings, W, H, PPD);
         tap(&mut app, &f, &i, Action::Open(Screen::BrowserSet(1)));
-        assert_eq!(app.screen(), Screen::BrowserSet(1), "the look group opens");
         tap(&mut app, &f, &i, Action::SetRow(0));
-        assert_eq!(app.state.set_choice, Some(0), "the choices open over the row");
-        tap(&mut app, &f, &i, Action::SetPick(2));
-        assert_eq!(app.state.bround, 2, "the rounding taken is the one the bar wears");
-        assert_eq!(app.state.set_choice, None, "and the choices close");
+        assert_eq!(app.screen(), Screen::BrowserLook, "the look page opens");
+        let frame = app.frame(&f, &i);
+        let track = frame
+            .hits
+            .iter()
+            .find(|h| h.action == Action::Slider(Slider::BarRound))
+            .expect("a rounding slider on the page")
+            .rect;
+        let cy = track.y + track.h / 2.0;
+        app.touch(Touch::Down(track.x + 1.0, cy), &f, 0);
+        app.touch(Touch::Up, &f, 0);
+        assert!(app.state.look.round < 0.05, "worked to its left end the bar goes square");
+        app.touch(Touch::Down(track.x + track.w - 1.0, cy), &f, 0);
+        app.touch(Touch::Up, &f, 0);
+        assert!(app.state.look.round > 0.95, "and to its right end it is a pill again");
     }
 
     #[test]

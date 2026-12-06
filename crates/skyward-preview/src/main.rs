@@ -439,7 +439,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 209] = [
+    let pages: [PageShot; 210] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1087,10 +1087,16 @@ fn main() -> Result<()> {
         }),
         ("237-take-browser-settings-light", Screen::BrowserSettings, false, &|_| {}),
         ("238-take-browser-set-general-light", Screen::BrowserSet(0), false, &|_| {}),
-        ("239-take-browser-set-look-dark", Screen::BrowserSet(1), true, &|app| app.state.bround = 1),
-        ("241-take-browser-set-choice-light", Screen::BrowserSet(1), false, &|app| {
-            app.state.bround = 0;
-            app.state.set_choice = Some(0);
+        ("239-take-browser-set-look-dark", Screen::BrowserSet(1), true, &|_| {}),
+        ("241-take-browser-look-light", Screen::BrowserLook, false, &|app| {
+            app.state.look.round = 0.45;
+            app.state.look.solid = 0.8;
+            app.state.look.edge = 0.5;
+        }),
+        ("243-take-browser-look-dark", Screen::BrowserLook, true, &|app| {
+            app.state.look.round = 0.0;
+            app.state.look.wide = 0.1;
+            app.state.look.face = 1.0;
         }),
         ("240-take-browser-set-about-light", Screen::BrowserSet(4), false, &|_| {}),
         ("242-take-browser-set-engine-light", Screen::BrowserSet(0), false, &|app| {

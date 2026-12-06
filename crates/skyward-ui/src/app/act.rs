@@ -843,18 +843,12 @@ impl App {
             }
             Action::SetPick(k) => {
                 if self.state.set_choice.is_some() {
-                    match self.screen() {
-                        Screen::BrowserSet(0) => self.state.engine = k.min(ENGINES.len() - 1),
-                        _ => self.state.bround = k.min(2),
+                    if let Screen::BrowserSet(0) = self.screen() {
+                        self.state.engine = k.min(ENGINES.len() - 1);
                     }
                     self.state.set_choice = None;
                     self.refresh();
                 }
-                return Vec::new();
-            }
-            Action::BrowserRound => {
-                self.state.bround = (self.state.bround + 1) % 3;
-                self.refresh();
                 return Vec::new();
             }
             // The rows of the browser's settings: what works works, and the
@@ -871,7 +865,7 @@ impl App {
                 return match (group, k) {
                     (0, 0) => self.act(Action::SetChoice(k), now),
                     (0, 2) => self.act(Action::Open(Screen::SkyDownload), now),
-                    (1, 0) => self.act(Action::SetChoice(k), now),
+                    (1, 0) => self.act(Action::Open(Screen::BrowserLook), now),
                     _ => self.act(Action::Soon, now),
                 };
             }

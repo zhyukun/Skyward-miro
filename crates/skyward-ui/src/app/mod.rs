@@ -238,6 +238,8 @@ pub enum Screen {
     /// One group of them: the general, the look, the privacy, the advanced,
     /// the about.
     BrowserSet(usize),
+    /// The bar as the look page draws it: five sliders, and a preview.
+    BrowserLook,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
     SkyExplorer,
@@ -555,7 +557,6 @@ pub enum Action {
     /// Carry out the setting at this place in the group the page shows.
     SetRow(usize),
     /// Turn the address bar's rounding to the next of those offered.
-    BrowserRound,
     /// Open the choices of the setting at this place in the group shown.
     SetChoice(usize),
     /// Take this choice for the setting whose choices are open.

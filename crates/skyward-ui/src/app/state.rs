@@ -46,6 +46,26 @@ impl Default for Twin {
     }
 }
 
+/// The address bar as the look page leaves it: how round it is, how solid,
+/// how thick its edge, how far it stands from the sides, and how large the
+/// address is set. Each is a share of its own span.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub round: f32,
+    pub solid: f32,
+    pub edge: f32,
+    pub wide: f32,
+    pub face: f32,
+}
+
+impl Look {
+    /// Where the bar stands before the look page is touched: a solid pill
+    /// with no edge to it, ten dp off the sides.
+    pub const fn new() -> Self {
+        Self { round: 1.0, solid: 1.0, edge: 0.0, wide: 0.5, face: 0.0 }
+    }
+}
+
 /// Choices the pages show and the user changes, and where installing
 /// stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -62,11 +82,12 @@ pub struct State {
     pub menu_page: usize,
     /// How round the browser's address bar is: the pill, a rounded box, a
     /// square one.
-    pub bround: usize,
     /// The row of the browser's settings whose choices are open, if any.
     pub set_choice: Option<usize>,
     /// Where words typed in the bar are looked up: a place in [`ENGINES`].
     pub engine: usize,
+    /// The look page's five shares of their spans.
+    pub look: Look,
     /// The language was chosen on the language page, now or at an earlier
     /// start, where otherwise it is the one the system names.
     pub language_chosen: bool,
@@ -308,9 +329,9 @@ impl Default for State {
             clipboard: String::new(),
             lists: 0,
             menu_page: 0,
-            bround: 0,
             set_choice: None,
             engine: 0,
+            look: Look::new(),
             lang: Lang::Hans,
             language_chosen: false,
             dark: false,
