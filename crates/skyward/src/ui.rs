@@ -1,5 +1,6 @@
 use crate::backup;
 use crate::browse;
+use crate::clip;
 use crate::decrypt::{self, Decryptor};
 use crate::filework;
 use crate::haptics::Haptics;
@@ -1177,6 +1178,9 @@ struct Pages<'a> {
     haptics: Option<Haptics>,
     backlight: Backlight,
     keeper: Keeper,
+    /// Text copied since it was last written to the clipboard's file, kept
+    /// until /metadata is free.
+    clip_due: Option<String>,
     shown_clock: String,
     /// The page shown first, until it has been told it shows.
     arriving: Option<Incoming>,
@@ -1342,6 +1346,8 @@ impl<'a> Pages<'a> {
         let locale = request.locale.as_deref().or(info.locale.as_deref());
         let named = locale.map(Lang::for_locale).transpose()?;
         app.take_settings(kept.settings(), named);
+        // What was copied in an earlier start is back as well, to paste.
+        app.set_clipboard(clip::read());
         let keeper = Keeper::new(&kept);
         skyward_sys::kmsg(&format!(
             "the pages speak {:?}, {}, and the locale named is {}",
@@ -1448,6 +1454,7 @@ impl<'a> Pages<'a> {
             haptics,
             backlight,
             keeper,
+            clip_due: None,
             shown_clock: String::new(),
             arriving: Some(Incoming::Arrived),
             readings,
@@ -2325,6 +2332,17 @@ impl Pages<'_> {
                 }
             }
         }
+        // What was copied goes into its own file, under the same rule.
+        if !metadata_busy && let Some(text) = self.clip_due.take() {
+            match clip::write(&text) {
+                Ok(()) => {
+                    skyward_sys::kmsg("the clipboard is kept")?;
+                }
+                Err(e) => {
+                    skyward_sys::kmsg(&format!("the clipboard was not kept: {e:#}"))?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -2848,6 +2866,9 @@ impl Pages<'_> {
                     Err(e) => self.app.report(&skyward_ui::fmt::export_failed(self.app.state.lang, &format!("{e:#}")), now),
                 }
             }
+            // The text copied is kept for the next start, written with the
+            // settings' once /metadata is free.
+            Effect::ClipWrite(text) => self.clip_due = Some(text),
             Effect::SetMode { path, mode } => {
                 let outcome = skyward_files::set_mode(Path::new(&path), mode).map_err(|e| format!("{e:#}"));
                 self.app.mode_set(mode, outcome, now);

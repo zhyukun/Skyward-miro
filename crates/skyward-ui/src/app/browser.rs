@@ -120,6 +120,43 @@ mod tests {
     }
 
     #[test]
+    fn the_address_copied_is_kept_and_pastes_over_the_one_typed() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserMin, W, H, PPD);
+        app.state.browser.url = "http://example.com/a".into();
+        app.refresh();
+        assert_eq!(tap(&mut app, &f, &i, Action::ClipCopy), vec![Effect::ClipWrite("http://example.com/a".into())]);
+        assert_eq!(app.state.clipboard, "http://example.com/a", "the text copied is what a page pastes");
+        app.state.browser.url = "exa".into();
+        tap(&mut app, &f, &i, Action::ClipPaste);
+        assert_eq!(app.state.browser.url, "http://example.com/a", "an address pasted takes the place of what was typed");
+    }
+
+    #[test]
+    fn the_pill_offers_pasting_only_where_there_is_what_was_copied() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserMin, W, H, PPD);
+        assert!(!app.frame(&f, &i).hits.iter().any(|h| h.action == Action::ClipPaste), "nothing copied, nothing to paste");
+        app.set_clipboard("http://example.com".into());
+        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == Action::ClipPaste), "the pill takes the text copied");
+        app.set_clipboard(String::new());
+        let before = app.state.browser.url.clone();
+        assert!(!app.frame(&f, &i).hits.iter().any(|h| h.action == Action::ClipPaste));
+        assert_eq!(app.state.browser.url, before, "an empty clipboard changes nothing");
+    }
+
+    #[test]
+    fn an_entry_path_copied_is_the_one_pasted_elsewhere() {
+        let (f, i) = (fonts(), info());
+        let mut app = in_sdcard(&f, &i);
+        app.state.file = Some(entry("note.txt", FileKind::File));
+        app.state.asking_delete = false;
+        app.open(Screen::FileInfo);
+        assert_eq!(tap(&mut app, &f, &i, Action::ClipCopy), vec![Effect::ClipWrite("/sdcard/note.txt".into())]);
+        assert_eq!(app.state.clipboard, "/sdcard/note.txt");
+    }
+
+    #[test]
     fn a_page_that_could_not_be_read_says_why() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::BrowserReader, W, H, PPD);

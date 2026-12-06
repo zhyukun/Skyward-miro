@@ -2097,10 +2097,19 @@ fn browse_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, s: &State, out: &mu
     let cy = y + h / 2.0;
     let stroke = (m.dp(1.5)).max(1.0);
     c.fill_round_rect(x, y, pill, h, h / 2.0, t.pal.search);
-    // The magnifier: a ring, and the handle under it.
+    // The left end holds a clipboard where there is something to paste,
+    // telling the pill can be pasted into, and otherwise the magnifier the
+    // field is known by: a ring, and the handle under it.
     let (gx, r) = (x + m.dp(21.0), m.dp(5.4));
-    c.stroke_circle(gx, cy - m.dp(1.0), r, stroke, t.pal.search_icon);
-    c.line(gx + r * 0.7, cy - m.dp(1.0) + r * 0.7, gx + r * 1.5, cy - m.dp(1.0) + r * 1.5, stroke, t.pal.search_icon);
+    let pastes = !s.clipboard.is_empty();
+    if pastes {
+        let (bw, bh) = (m.dp(11.0), m.dp(13.0));
+        c.stroke_round_rect(gx - bw / 2.0, cy - bh / 2.0 + m.dp(1.5), bw, bh, m.dp(2.0), stroke, t.pal.search_icon);
+        c.fill_round_rect(gx - m.dp(3.0), cy - bh / 2.0 - m.dp(0.5), m.dp(6.0), m.dp(3.6), m.dp(1.2), t.pal.search_icon);
+    } else {
+        c.stroke_circle(gx, cy - m.dp(1.0), r, stroke, t.pal.search_icon);
+        c.line(gx + r * 0.7, cy - m.dp(1.0) + r * 0.7, gx + r * 1.5, cy - m.dp(1.0) + r * 1.5, stroke, t.pal.search_icon);
+    }
     // The refresh at the pill's other end: an arc, and its arrow's head.
     let rx = x + pill - m.dp(22.0);
     c.stroke_arc(rx, cy, r, -1.9, 4.4, stroke, t.pal.search_icon);
@@ -2118,6 +2127,9 @@ fn browse_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, s: &State, out: &mu
     };
     c.text_vc(&f.heading, &shown, left, cy, px, ink, Some(room));
     out.push(Hit { rect: Rect::new(x, y, pill - m.dp(44.0), h), action: Action::Open(Screen::BrowserMin) });
+    if pastes {
+        out.push(Hit { rect: Rect::new(x + m.dp(3.0), y, m.dp(36.0), h), action: Action::ClipPaste });
+    }
     if !b.url.is_empty() && !b.opening {
         out.push(Hit { rect: Rect::new(rx - m.dp(15.0), y, m.dp(37.0), h), action: Action::BrowseStart });
     }
@@ -2207,6 +2219,14 @@ pub fn browser_min(cx: &Ctx) -> Frame {
     // What came back, as much as the screen the keyboard leaves holds.
     let room = m.h as f32 - widgets::keyboard_height(t) - m.dp(24.0);
     let mut y = top + m.dp(4.0);
+    // The address it holds is kept where another page can be pasted with
+    // it: here, or into a download.
+    if !s.browser.url.trim().is_empty() && !s.browser.opening {
+        let row = [Row::new(l.pick(own("复制地址", "複製地址", "Copy address")))];
+        let list = widgets::list(&mut c, t, f, y, &row);
+        out.extend(hits(&list.rows, &[Action::ClipCopy]));
+        y = list.bottom + m.dp(8.0);
+    }
     if s.browser.opening {
         widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_LOADING));
     } else if let Some(why) = s.browser.failed() {
@@ -2229,7 +2249,7 @@ pub fn browser_min(cx: &Ctx) -> Frame {
         widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_HINT));
     }
     keyboard_hits(&mut c, t, f, s, l.pick(BROWSE_OPEN), &mut out);
-    Frame { caret, header: false, ..Frame::new(t, c, out, title, top) }
+    Frame { caret, back: false, header: false, ..Frame::new(t, c, out, title, top) }
 }
 
 /// The page laid out to read: its title, its words, and the links it offers
@@ -2244,6 +2264,7 @@ pub fn browser_reader(cx: &Ctx) -> Frame {
     let y = browser_page(&mut c, cx, top + m.dp(4.0), &mut out);
     let c = fit(c, t, y + m.dp(BROWSE_DOCK_DP));
     let mut frame = Frame::new(t, c, out, title, top);
+    frame.back = false;
     frame.header = false;
     let (canvas, hits) = browse_dock(t, f, s, Screen::BrowserReader);
     frame.dock = Some(Dock { canvas, hits });
@@ -2278,6 +2299,7 @@ pub fn browser_tabs(cx: &Ctx) -> Frame {
     };
     let c = fit(c, t, y + m.dp(BROWSE_DOCK_DP));
     let mut frame = Frame::new(t, c, out, title, top);
+    frame.back = false;
     frame.header = false;
     let (canvas, hits) = browse_dock(t, f, s, Screen::BrowserTabs);
     frame.dock = Some(Dock { canvas, hits });
@@ -2525,8 +2547,14 @@ pub fn dl_add(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let y = widgets::section_first(&mut c, t, f, top, l.pick(SKYDL_ADDRESS));
     let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.sky_url);
-    let list = widgets::list(&mut c, t, f, below + m.card_gap, &[Row::new(l.pick(SKYDL_ADD))]);
-    out.push(Hit { rect: list.rows[0], action: Action::DlAdd });
+    let mut rows = vec![Row::new(l.pick(SKYDL_ADD))];
+    let mut acts = vec![Action::DlAdd];
+    if !s.clipboard.is_empty() {
+        rows.push(Row::new(l.pick(own("粘贴", "貼上", "Paste"))));
+        acts.push(Action::ClipPaste);
+    }
+    let list = widgets::list(&mut c, t, f, below + m.card_gap, &rows);
+    out.extend(hits(&list.rows, &acts));
     widgets::footnote(&mut c, t, f, list.bottom, l.pick(SKYDL_HINT));
     keyboard_hits(&mut c, t, f, s, l.pick(SKYDL_ADD), &mut out);
     Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
@@ -4075,6 +4103,9 @@ pub fn file_info(cx: &Ctx) -> Frame {
     }
     rows.extend([Row::new(l.pick(texts::files::COPY)), Row::new(l.pick(texts::files::MOVE_TO)), Row::new(l.pick(texts::files::RENAME))]);
     acts.extend([Action::PickEntry(FileOp::Copy), Action::PickEntry(FileOp::Move), Action::RenameEntry]);
+    // Its path, to paste into the browser's address or the download's.
+    rows.push(Row::new(l.pick(own("复制路径", "複製路徑", "Copy path"))));
+    acts.push(Action::ClipCopy);
     // A link's own permissions mean nothing; its target is changed where
     // it is.
     if !matches!(e.kind, FileKind::Link { .. }) {

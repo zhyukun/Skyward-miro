@@ -521,6 +521,11 @@ pub enum Action {
     /// Open the page at this place in the pages opened before, the newest
     /// first.
     BrowsePage(usize),
+    /// Keep the address the browser shows, or the entry the file manager
+    /// last showed, to paste on another page.
+    ClipCopy,
+    /// Put what the clipboard holds into the field being typed into.
+    ClipPaste,
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),
@@ -561,6 +566,8 @@ pub enum Shot {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     Reboot(Target),
+    /// Keep this text to paste, in the clipboard's file on /metadata.
+    ClipWrite(String),
     /// A short tap of the vibration motor.
     Haptic,
     /// The motor's two quick ticks as the power key turns the screen off,
@@ -1746,6 +1753,15 @@ impl App {
     /// Take the settings `kept` from the starts before, and speak the
     /// language chosen then, or else the one the system `named`, or else
     /// the one the pages last spoke.
+    /// What the clipboard holds, as of the last start, or of a copy made
+    /// since: the pill takes a clipboard where there is something to paste.
+    pub fn set_clipboard(&mut self, text: String) {
+        if self.state.clipboard != text {
+            self.state.clipboard = text;
+            self.refresh();
+        }
+    }
+
     pub fn take_settings(&mut self, kept: Option<&Settings>, named: Option<Lang>) {
         if let Some(kept) = kept {
             kept.apply(&mut self.state);

@@ -754,6 +754,47 @@ impl App {
                 let Some(url) = self.state.browser.history.iter().rev().nth(i).cloned() else { return Vec::new() };
                 return self.browse_to(url);
             }
+            // The address a browser page shows, or the entry the file
+            // manager last showed, kept to paste on another page.
+            Action::ClipCopy => {
+                let text = match self.screen() {
+                    Screen::SkyBrowser | Screen::BrowserMin | Screen::BrowserReader | Screen::BrowserTabs
+                        if !self.state.browser.url.trim().is_empty() =>
+                    {
+                        Some(self.state.browser.url.trim().to_string())
+                    }
+                    _ => self.state.file.as_ref().map(|e| {
+                        let folder = self.state.files.path.trim_end_matches('/');
+                        format!("{folder}/{}", e.name)
+                    }),
+                };
+                let Some(text) = text else { return Vec::new() };
+                self.state.clipboard = text.clone();
+                self.refresh();
+                self.say(l.pick(texts::toast::COPIED), now);
+                return vec![Effect::ClipWrite(text)];
+            }
+            // What the clipboard holds goes in where the keyboard types: an
+            // address in place of the one there, anything else at its end.
+            Action::ClipPaste => {
+                let text = self.state.clipboard.clone();
+                if text.is_empty() {
+                    return Vec::new();
+                }
+                let address = match self.screen() {
+                    Screen::SkyDownload | Screen::DlAdd | Screen::BrowserMin => true,
+                    Screen::Search | Screen::Decrypt | Screen::Rename | Screen::WlanPassword | Screen::WlanAdd => false,
+                    _ => return Vec::new(),
+                };
+                let field = self.typing();
+                if address {
+                    field.clear();
+                }
+                field.push_str(&text);
+                self.edits += 1;
+                self.refresh();
+                return Vec::new();
+            }
             Action::MassPick(k) => {
                 let mass = &mut self.state.mass;
                 if let Some(Ok(disks)) = &mass.disks {

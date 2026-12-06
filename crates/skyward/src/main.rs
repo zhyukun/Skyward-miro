@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 mod backup;
 #[cfg(target_os = "android")]
 mod browse;
+mod clip;
 #[cfg(target_os = "android")]
 mod decrypt;
 #[cfg(target_os = "android")]

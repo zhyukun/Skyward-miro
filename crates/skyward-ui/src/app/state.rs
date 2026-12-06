@@ -52,6 +52,9 @@ impl Default for Twin {
 pub struct State {
     /// The language the pages speak.
     pub lang: Lang,
+    /// What the recovery keeps to paste: the address of a page copied, or
+    /// the path of an entry copied, in the file of its own on /metadata.
+    pub clipboard: String,
     /// The language was chosen on the language page, now or at an earlier
     /// start, where otherwise it is the one the system names.
     pub language_chosen: bool,
@@ -290,6 +293,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         State {
+            clipboard: String::new(),
             lang: Lang::Hans,
             language_chosen: false,
             dark: false,
