@@ -2,7 +2,7 @@ use crate::app::{
     ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, BROWSE_ADD_BOOKMARK, BROWSE_BOOKMARKS, BROWSE_BOOKMARKS_EMPTY,
     BROWSE_CLEAR_HISTORY, BROWSE_DOWNLOADS, BROWSE_DOWNLOADS_EMPTY, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
     BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
-    BROWSE_TABS_EMPTY, BROWSE_TO_DOWNLOADS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
+    BROWSE_MENU, BROWSE_TABS_EMPTY, BROWSE_TO_DOWNLOADS, MENU, MENU_COLS, MENU_PAGES, MENU_ROWS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
     SHARE_FOLDER, SHARE_HEADING, SHARE_HINT, SHARE_NEED_NETWORK, SHARE_ON_HINT, SHARE_SAVE_TO, SHARE_START,
@@ -123,6 +123,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserReader => browser_reader(cx),
         Screen::BrowserTabs => browser_tabs(cx),
         Screen::BrowserLists => browser_lists(cx),
+        Screen::BrowserMenu => browser_menu(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2230,8 +2231,9 @@ pub fn browser_min(cx: &Ctx) -> Frame {
         out.extend(hits(&list.rows, &[Action::BookmarkAdd, Action::ClipCopy]));
         y = list.bottom + m.dp(8.0);
     }
-    let kept = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(BROWSE_KEEP))]);
+    let kept = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(BROWSE_KEEP)), Row::new(l.pick(BROWSE_MENU))]);
     out.push(Hit { rect: kept.rows[0], action: Action::Open(Screen::BrowserLists) });
+    out.push(Hit { rect: kept.rows[1], action: Action::Open(Screen::BrowserMenu) });
     y = kept.bottom + m.dp(8.0);
     if s.browser.opening {
         widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_LOADING));
@@ -2421,6 +2423,53 @@ fn browse_segments(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, names: &[&str],
         rects.push(Rect::new(x + cell * i as f32, y, cell, h));
     }
     rects
+}
+
+/// The browser's menu: the cells the stock one offers, ten to a page, each
+/// one a mark over its name, and a dot for every page under them.
+pub fn browser_menu(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::BROWSER_MENU);
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let page = s.menu_page.min(MENU_PAGES - 1);
+    // The sheet sits on the bottom edge, as the stock one rises from it: as
+    // tall as its two rows and the dots under them, and no taller.
+    let cell_h = m.dp(104.0);
+    let rows_h = cell_h * MENU_ROWS as f32;
+    let card_h = m.dp(18.0) + rows_h + m.dp(18.0) + m.dp(26.0);
+    let top = m.h as f32 - card_h;
+    let (x, w) = (0.0, m.w as f32);
+    c.fill_round_rect(x, top, w, card_h + m.dp(26.0), m.dp(24.0), t.pal.card);
+    let cell = (w - m.dp(20.0)) / MENU_COLS as f32;
+    let left = x + m.dp(10.0);
+    let grid_top = top + m.dp(18.0);
+    // What is above the sheet closes it, as the dimmed page does.
+    out.push(Hit { rect: Rect::new(0.0, 0.0, w, top), action: Action::Back });
+    for row in 0..MENU_ROWS {
+        for col in 0..MENU_COLS {
+            let item = &MENU[page * MENU_ROWS + row][col];
+            let at = Rect::new(left + cell * col as f32, grid_top + cell_h * row as f32, cell, cell_h);
+            let (mx, my, d) = (at.x + at.w / 2.0, at.y + m.dp(34.0), m.dp(46.0));
+            c.fill_circle(mx, my, d / 2.0, t.pal.row_press);
+            let name = l.pick(item.name);
+            let mark: String = name.chars().take(1).collect();
+            c.text_center(&f.heading, &mark, mx, my, m.dp(20.0), t.pal.accent);
+            c.text_center_in(&f.label, name, mx, at.y + cell_h - m.dp(22.0), m.dp(13.0), t.pal.text, at.w - m.dp(4.0));
+            out.push(Hit { rect: at, action: Action::MenuDo(page * MENU_ROWS * MENU_COLS + row * MENU_COLS + col) });
+        }
+    }
+    let dots_y = grid_top + rows_h + m.dp(18.0);
+    let gap = m.dp(20.0);
+    let first = m.w as f32 / 2.0 - gap * (MENU_PAGES as f32 - 1.0) / 2.0;
+    for i in 0..MENU_PAGES {
+        let (dx, r) = (first + gap * i as f32, m.dp(4.0));
+        let ink = if i == page { t.pal.accent } else { t.pal.chevron };
+        c.fill_circle(dx, dots_y, r, ink);
+        out.push(Hit { rect: Rect::new(dx - gap / 2.0, dots_y - m.dp(16.0), gap, m.dp(32.0)), action: Action::MenuPage(i) });
+    }
+    Frame { back: false, header: false, ..Frame::new(t, c, out, title, top) }
 }
 
 /// What the page at the address says: its title, its lines, and the links on

@@ -56,6 +56,7 @@ mod install;
 mod keys;
 mod manager;
 mod mass;
+mod menu;
 mod mount;
 mod nav;
 mod partition;
@@ -86,6 +87,7 @@ pub use frame::*;
 pub use install::*;
 pub use manager::*;
 pub use mass::*;
+pub use menu::*;
 pub use mount::*;
 pub use partition::*;
 pub use prefs::*;
@@ -229,6 +231,8 @@ pub enum Screen {
     BrowserTabs,
     /// The browser's bookmarks, the pages read before, and the downloads.
     BrowserLists,
+    /// The browser's menu: ten cells to a page, as the stock one opens it.
+    BrowserMenu,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
     SkyExplorer,
@@ -539,6 +543,10 @@ pub enum Action {
     BookmarkDrop(usize),
     /// Forget the pages read before.
     HistoryClear,
+    /// Show this page of the browser's menu.
+    MenuPage(usize),
+    /// Carry out the menu's cell at this place.
+    MenuDo(usize),
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),

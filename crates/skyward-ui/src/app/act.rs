@@ -830,6 +830,42 @@ impl App {
                 self.say(l.pick(BROWSE_HISTORY_CLEARED), now);
                 return Vec::new();
             }
+            Action::MenuPage(k) => {
+                if k < MENU_PAGES && self.state.menu_page != k {
+                    self.state.menu_page = k;
+                    self.refresh();
+                }
+                return Vec::new();
+            }
+            // The menu's cells, the ones with a page behind them opening it
+            // and the rest saying plainly that they are not there yet.
+            Action::MenuDo(k) => {
+                let act = MENU.get(k / MENU_COLS).and_then(|row| row.get(k % MENU_COLS)).map(|item| item.act);
+                match act {
+                    Some(MenuAct::Night) => {
+                        self.state.dark = !self.state.dark;
+                        self.refresh();
+                        return Vec::new();
+                    }
+                    Some(MenuAct::Lists(which)) => {
+                        self.state.lists = which.min(2);
+                        self.refresh();
+                        return self.act(Action::Open(Screen::BrowserLists), now);
+                    }
+                    Some(MenuAct::Bookmark) => return self.act(Action::BookmarkAdd, now),
+                    Some(MenuAct::Copy) => return self.act(Action::ClipCopy, now),
+                    Some(MenuAct::Reload) => return self.act(Action::BrowseStart, now),
+                    Some(MenuAct::Home) => return self.act(Action::Open(Screen::BrowserMin), now),
+                    Some(MenuAct::Toolbox) => return self.act(Action::Open(Screen::Toolbox), now),
+                    Some(MenuAct::Reader) => return self.act(Action::Open(Screen::BrowserReader), now),
+                    Some(MenuAct::Downloads) => return self.act(Action::Open(Screen::SkyDownload), now),
+                    Some(MenuAct::Close) => return self.back(now),
+                    _ => {
+                        self.say(l.pick(BROWSE_SOON), now);
+                        return Vec::new();
+                    }
+                }
+            }
             Action::MassPick(k) => {
                 let mass = &mut self.state.mass;
                 if let Some(Ok(disks)) = &mass.disks {
