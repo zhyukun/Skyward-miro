@@ -174,6 +174,9 @@ pub struct Files {
     /// The folders the two panes start in.
     pub left: String,
     pub right: String,
+    /// The folder the files are shared from; empty for the one the runtime
+    /// makes.
+    pub share: String,
 }
 
 impl Default for Files {
@@ -188,6 +191,7 @@ impl Default for Files {
             trash_days: 30,
             left: "/".into(),
             right: "/".into(),
+            share: String::new(),
         }
     }
 }
@@ -288,6 +292,7 @@ impl Settings {
                 trash_days: state.trash_days,
                 left: state.twin_left.clone(),
                 right: state.twin_right.clone(),
+                share: state.share_folder.clone(),
             },
             browser: Browser {
                 history: kept_addresses(&state.browser.history, HISTORY_KEPT),
@@ -384,6 +389,10 @@ impl Settings {
         state.trash_days = self.files.trash_days.min(3650);
         if self.files.left.starts_with('/') {
             state.twin_left = self.files.left.clone();
+        }
+        // A folder that is not a whole address of one is no folder at all.
+        if self.files.share.starts_with('/') && !self.files.share.contains("..") {
+            state.share_folder = self.files.share.clone();
         }
         if self.files.right.starts_with('/') {
             state.twin_right = self.files.right.clone();
@@ -672,6 +681,27 @@ mod tests {
         assert_eq!(Settings::of(&state), Settings { dark: true, backup: Backup { compress: true, ..Backup::default() }, ..Settings::default() });
         assert!(!state.language_chosen);
         assert!(Settings::read("dark = true").is_err(), "not JSON");
+    }
+
+    #[test]
+    fn the_folder_files_are_shared_from_goes_round_through_the_file() {
+        let mut state = State::default();
+        state.share_folder = "/sdcard/DCIM".into();
+        let kept = Settings::read(&Settings::of(&state).text()).unwrap();
+        let mut back = State::default();
+        kept.apply(&mut back);
+        assert_eq!(back.share_folder, "/sdcard/DCIM", "the folder comes back");
+
+        // An address that is not a whole folder is left out, so the
+        // runtime's own folder is used.
+        let mut state = State::default();
+        state.share_folder = String::new();
+        assert_eq!(Settings::of(&state).files.share, "", "no folder kept while none is chosen");
+
+        let kept = Settings::read(r#"{ "files": { "share": "sdcard/../data" } }"#).unwrap();
+        let mut back = State::default();
+        kept.apply(&mut back);
+        assert_eq!(back.share_folder, "", "a way out of the tree is no folder");
     }
 
     #[test]

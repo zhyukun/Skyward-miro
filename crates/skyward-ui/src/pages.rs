@@ -3139,7 +3139,7 @@ pub fn sky_explorer(cx: &Ctx) -> Frame {
     tool_page(
         cx,
         SKY_EXPLORER,
-        own("像文件管理器那样看文件：进文件夹、复制、移动、改名、删除，删掉的先进回收站；文本能打开来改，压缩包能解，映像能看十六进制；插上的 U 盘、以及这一页开的 HTTP 服务都在同一处。", "像檔案管理員那樣看檔案：進資料夾、複製、移動、改名、刪除，刪掉的先進資源回收桶；文字能打開來改，壓縮檔能解，映像能看十六進位；插上的 U 碟、以及這一頁開的 HTTP 服務都在同一處。", "Files seen the way a file manager sees them: folders entered, files copied, moved, renamed and deleted, deletions first to a bin; text opened and changed, archives unpacked, images read as hexadecimal; a plugged-in drive and the HTTP server this page starts all in one place."),
+        own("像文件管理器那样看文件：进文件夹、复制、移动、改名、删除，删之前会问一句；文本能打开来改；插上的 U 盘、以及这一页开的 HTTP 服务都在同一处。", "像檔案管理員那樣看檔案：進資料夾、複製、移動、改名、刪除，刪之前會問一句；文字能打開來改；插上的 U 碟、以及這一頁開的 HTTP 服務都在同一處。", "Files seen the way a file manager sees them: folders entered, files copied, moved, renamed and deleted, with a word asked first; text opened and changed; a plugged-in drive and the HTTP server this page starts all in one place."),
     )
 }
 
