@@ -80,6 +80,12 @@ pub struct State {
     pub lists: usize,
     /// Which page of the browser's menu shows.
     pub menu_page: usize,
+    /// 隐身: the pages read go no further than the screen, and none of
+    /// them is kept as history.
+    pub private: bool,
+    /// What the clear-data page has ticked: the history, the bookmarks,
+    /// the downloads list, and the clipboard.
+    pub clear: [bool; 4],
     /// How round the browser's address bar is: the pill, a rounded box, a
     /// square one.
     /// The row of the browser's settings whose choices are open, if any.
@@ -331,6 +337,8 @@ impl Default for State {
             clipboard: String::new(),
             lists: 0,
             menu_page: 0,
+            private: false,
+            clear: [true, false, false, false],
             set_choice: None,
             engine: 0,
             look: Look::new(),

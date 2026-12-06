@@ -861,6 +861,18 @@ impl App {
                 }
                 return Vec::new();
             }
+            Action::BrowsePrivate => {
+                self.browse_private(now);
+                return Vec::new();
+            }
+            Action::ClearPick(k) => {
+                if let Some(pick) = self.state.clear.get_mut(k) {
+                    *pick = !*pick;
+                    self.refresh();
+                }
+                return Vec::new();
+            }
+            Action::ClearDo => return self.browse_clear(now),
             Action::Soon => {
                 self.say(l.pick(BROWSE_SOON), now);
                 return Vec::new();
@@ -925,6 +937,14 @@ impl App {
                     Some(MenuAct::Save) => {
                         self.back(now);
                         return self.browse_save(now);
+                    }
+                    Some(MenuAct::Private) => {
+                        self.back(now);
+                        return self.act(Action::BrowsePrivate, now);
+                    }
+                    Some(MenuAct::Clear) => {
+                        self.back(now);
+                        return self.act(Action::Open(Screen::BrowserClear), now);
                     }
                     Some(MenuAct::Bookmark) => return self.act(Action::BookmarkAdd, now),
                     Some(MenuAct::Copy) => return self.act(Action::ClipCopy, now),

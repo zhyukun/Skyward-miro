@@ -166,14 +166,58 @@ impl App {
 
     /// The page the runtime read at `url`, or why it could not be.
     pub fn browsed(&mut self, url: String, page: Result<Page, String>) {
+        let private = self.state.private;
         let browser = &mut self.state.browser;
         browser.url = url.clone();
         browser.page = Some(page);
         browser.opening = false;
-        if !browser.history.iter().any(|h| h == &url) {
+        if !private && !browser.history.iter().any(|h| h == &url) {
             browser.history.push(url);
         }
         self.refresh();
+    }
+}
+
+impl App {
+    /// 隐身 on and off again: with it on, the pages read are not kept.
+    pub(super) fn browse_private(&mut self, now: u64) {
+        self.state.private = !self.state.private;
+        let said = match self.state.private {
+            true => BROWSE_PRIVATE_ON,
+            false => BROWSE_PRIVATE_OFF,
+        };
+        self.say(self.state.lang.pick(said), now);
+        self.refresh();
+    }
+
+    /// Clear what the clear-data page has ticked, and say how many of the
+    /// four went.
+    pub(super) fn browse_clear(&mut self, now: u64) -> Vec<Effect> {
+        let mut fx = Vec::new();
+        let mut went = 0;
+        for (k, on) in self.state.clear.iter().copied().enumerate() {
+            if !on {
+                continue;
+            }
+            match k {
+                0 => self.state.browser.history.clear(),
+                1 => self.state.browser.bookmarks.clear(),
+                2 => self.state.dl.tasks.clear(),
+                _ => {
+                    self.state.clipboard.clear();
+                    fx.push(Effect::ClipWrite(String::new()));
+                }
+            }
+            went += 1;
+        }
+        self.refresh();
+        if went == 0 {
+            self.say(self.state.lang.pick(BROWSE_CLEAR_NONE), now);
+            return fx;
+        }
+        self.back(now);
+        self.say(self.state.lang.pick(BROWSE_CLEARED), now);
+        fx
     }
 }
 
@@ -188,6 +232,25 @@ pub const BROWSE_NEED_NETWORK: Text = own("先连上 Wi-Fi 才能打开网页", 
 pub const BROWSE_TABS_EMPTY: Text = own("还没有打开过页面。", "還沒有開啟過頁面。", "No page has been opened yet.");
 pub const BROWSE_READING: Text = own("正文", "正文", "The page");
 pub const BROWSE_OPEN_READER: Text = own("在阅读页看全文和链接", "在閱讀頁看全文和連結", "Read it all, and its links");
+/// 隐身: the mark the address bar carries while it is on, and what the
+/// menu's cell says it did.
+pub const BROWSE_PRIVATE: Text = own("隐身", "隱身", "Private");
+pub const BROWSE_PRIVATE_ON: Text = own("隐身已开，读过的页不再记进历史", "隱身已開，讀過的頁不再記進歷史", "Private is on: the pages read are not kept");
+pub const BROWSE_PRIVATE_OFF: Text = own("隐身已关", "隱身已關", "Private is off");
+/// The page that clears what the browser kept.
+pub const BROWSE_CLEAR: Text = own("清除数据", "清除資料", "Clear data");
+pub const BROWSE_CLEAR_BOOKMARKS: Text = own("书签", "書籤", "Bookmarks");
+pub const BROWSE_CLEAR_DOWNLOADS: Text = own("下载记录", "下載記錄", "Download list");
+pub const BROWSE_CLEAR_CLIP: Text = own("剪贴板", "剪貼簿", "Clipboard");
+pub const BROWSE_CLEAR_NOTE: Text = own(
+    "下载记录只清掉这张表，已经落进 Download 的文件不动；书签和剪贴板清掉就没了。",
+    "下載記錄只清掉這張表，已經落進 Download 的檔案不動；書籤和剪貼簿清掉就沒了。",
+    "Clearing the download list leaves the files in Download as they are; bookmarks and the clipboard go for good."
+);
+pub const BROWSE_CLEAR_DO: Text = own("清除", "清除", "Clear");
+pub const BROWSE_CLEARED: Text = own("已清除所选", "已清除所選", "What was ticked is cleared");
+pub const BROWSE_CLEAR_NONE: Text = own("一项都没选", "一項都沒選", "Nothing is ticked");
+
 pub const BROWSE_BOOKMARKS: Text = own("书签", "書籤", "Bookmarks");
 pub const BROWSE_HISTORY: Text = own("历史", "歷史", "History");
 pub const BROWSE_DOWNLOADS: Text = own("下载", "下載", "Downloads");
@@ -273,6 +336,81 @@ mod tests {
         app.open(Screen::FileInfo);
         assert_eq!(tap(&mut app, &f, &i, Action::ClipCopy), vec![Effect::ClipWrite("/sdcard/note.txt".into())]);
         assert_eq!(app.state.clipboard, "/sdcard/note.txt");
+    }
+
+    /// The index of the menu cell that stands for `act`.
+    fn cell(act: MenuAct) -> usize {
+        MENU.iter()
+            .enumerate()
+            .flat_map(|(r, row)| row.iter().enumerate().map(move |(c, item)| (r * MENU_COLS + c, item)))
+            .find(|(_, item)| item.act == act)
+            .expect("the cell in the menu")
+            .0
+    }
+
+    #[test]
+    fn 隐身_keeps_the_pages_read_out_of_history() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.open(Screen::BrowserMenu);
+        app.refresh();
+        let k = cell(MenuAct::Private);
+        app.state.menu_page = k / (MENU_COLS * MENU_ROWS);
+        app.refresh();
+        tap(&mut app, &f, &i, Action::MenuDo(k));
+        assert!(app.state.private, "隐身 is on");
+        assert_ne!(app.screen(), Screen::BrowserMenu, "and the menu is put away");
+        app.browsed("http://example.com".into(), Ok(page()));
+        assert!(app.state.browser.history.is_empty(), "the page read is not kept");
+        // Off again, and what is read next is kept as before.
+        app.act(Action::BrowsePrivate, 1_000);
+        assert!(!app.state.private);
+        app.browsed("http://example.org".into(), Ok(page()));
+        assert_eq!(app.state.browser.history, vec!["http://example.org".to_string()]);
+    }
+
+    #[test]
+    fn the_clear_page_clears_what_is_ticked_and_nothing_else() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.state.data = Data::Open;
+        app.browsed("http://example.com".into(), Ok(page()));
+        app.state.browser.bookmark();
+        app.state.clipboard = "抄下来的话".into();
+        app.state.dl.tasks.push(crate::app::DlTask {
+            id: 9,
+            url: "http://e.com/a.zip".into(),
+            name: "a.zip".into(),
+            pieces: 4,
+            progress: None,
+            rate: 0,
+            end: None,
+            stopping: false,
+            running: false,
+        });
+        app.open(Screen::BrowserClear);
+        app.refresh();
+        // Only the history is ticked as the page opens; the downloads are
+        // ticked by hand, and clearing takes both.
+        tap(&mut app, &f, &i, Action::ClearPick(2));
+        let fx = tap(&mut app, &f, &i, Action::ClearDo);
+        assert!(app.state.browser.history.is_empty(), "the history went");
+        assert!(app.state.dl.tasks.is_empty(), "and the download list as well");
+        assert_eq!(app.state.browser.bookmarks.len(), 1, "the bookmarks were not ticked, and stay");
+        assert_eq!(app.state.clipboard, "抄下来的话", "nor the clipboard");
+        assert!(fx.is_empty(), "the clipboard was not ticked, so nothing was written");
+        assert_ne!(app.screen(), Screen::BrowserClear, "the page is put away");
+    }
+
+    #[test]
+    fn clearing_nothing_says_so_and_stays() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserClear, W, H, PPD);
+        app.state.clear = [false; 4];
+        app.refresh();
+        tap(&mut app, &f, &i, Action::ClearDo);
+        assert_eq!(app.screen(), Screen::BrowserClear, "the page stays");
+        assert_eq!(toast(&app), Some("一项都没选"));
     }
 
     #[test]

@@ -458,7 +458,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 212] = [
+    let pages: [PageShot; 214] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1123,6 +1123,15 @@ fn main() -> Result<()> {
         }),
         ("245-take-browser-info-light", Screen::BrowserInfo, false, &|app| {
             app.browsed("https://bbs.gfan.com/forum-2-1.html".into(), Ok(read_page()));
+        }),
+        ("246-take-browser-clear-light", Screen::BrowserClear, false, &|app| {
+            app.state.browser.history = vec!["https://example.com/".into()];
+            app.state.clear = [true, false, true, false];
+        }),
+        ("247-take-browser-private-light", Screen::BrowserReader, false, &|app| {
+            app.state.private = true;
+            app.browsed("https://bbs.gfan.com/forum-2-1.html".into(), Ok(read_page()));
+            app.state.private = true;
         }),
         ("240-take-browser-set-about-light", Screen::BrowserSet(4), false, &|_| {}),
         ("242-take-browser-set-engine-light", Screen::BrowserSet(0), false, &|app| {

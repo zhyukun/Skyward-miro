@@ -1,6 +1,8 @@
 use crate::app::{
     ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, BROWSE_ADD_BOOKMARK, BROWSE_BOOKMARKS, BROWSE_BOOKMARKS_EMPTY,
-    BROWSE_CLEAR_HISTORY, BROWSE_DOWNLOADS, BROWSE_DOWNLOADS_EMPTY, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
+    BROWSE_CLEAR, BROWSE_CLEAR_BOOKMARKS, BROWSE_CLEAR_CLIP, BROWSE_CLEAR_DO, BROWSE_CLEAR_DOWNLOADS,
+    BROWSE_CLEAR_HISTORY, BROWSE_CLEAR_NOTE, BROWSE_DOWNLOADS, BROWSE_DOWNLOADS_EMPTY,
+    BROWSE_PRIVATE, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
     BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
     BROWSE_MENU, BROWSE_TABS_EMPTY, ENGINES, BROWSE_TO_DOWNLOADS, MENU, MENU_COLS, MENU_PAGES, MENU_ROWS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
@@ -128,6 +130,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserSet(g) => browser_set(cx, g),
         Screen::BrowserLook => browser_look(cx),
         Screen::BrowserInfo => browser_info(cx),
+        Screen::BrowserClear => browser_clear(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2136,8 +2139,19 @@ fn browse_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, s: &State, out: &mu
         &[(rx + r * 0.05, cy - r * 1.4), (rx + r * 0.95, cy - r * 0.55), (rx + r * 0.02, cy - r * 0.3)],
         t.pal.search_icon,
     );
+    // 隐身 wears a small tag before the address, so that a page that is
+    // not being kept says so while it is read.
+    let mut left = gx + m.dp(13.0);
+    if s.private {
+        let tag = l.pick(BROWSE_PRIVATE);
+        let (px, gap) = (m.dp(11.0), m.dp(6.0));
+        let bw = c.text_width(&f.label, tag, px) + m.dp(12.0);
+        let bh = m.dp(18.0);
+        c.fill_round_rect(left, cy - bh / 2.0, bw, bh, bh / 2.0, t.pal.accent.with_alpha(40));
+        c.text_vc(&f.label, tag, left + bw / 2.0, cy, px, t.pal.accent, Some(bw));
+        left += bw + gap;
+    }
     // The address, cut at its end where the pill cannot hold it.
-    let left = gx + m.dp(13.0);
     let room = (rx - m.dp(15.0) - left).max(m.dp(40.0));
     let px = m.dp(13.5) + look.face.clamp(0.0, 1.0) * m.dp(5.0);
     let (shown, ink) = match b.url.is_empty() {
@@ -2534,6 +2548,29 @@ fn browse_segments(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, names: &[&str],
         rects.push(Rect::new(x + cell * i as f32, y, cell, h));
     }
     rects
+}
+
+/// What the browser kept, ticked where clearing it is wanted, and the one
+/// button that clears it.
+pub fn browser_clear(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(BROWSE_CLEAR);
+    let mut c = page(cx);
+    let top = m.content_top;
+    let names = [
+        l.pick(BROWSE_HISTORY),
+        l.pick(BROWSE_CLEAR_BOOKMARKS),
+        l.pick(BROWSE_CLEAR_DOWNLOADS),
+        l.pick(BROWSE_CLEAR_CLIP),
+    ];
+    let rows: Vec<Row> = names.iter().enumerate().map(|(k, name)| Row::new(*name).trail(Trail::Check(s.clear[k]))).collect();
+    let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
+    let mut out = hits(&list.rows, &[Action::ClearPick(0), Action::ClearPick(1), Action::ClearPick(2), Action::ClearPick(3)]);
+    let note = widgets::footnote(&mut c, t, f, list.bottom + m.dp(8.0), l.pick(BROWSE_CLEAR_NOTE));
+    let go = widgets::button(&mut c, t, f, note + m.dp(12.0), l.pick(BROWSE_CLEAR_DO));
+    out.push(Hit { rect: go, action: Action::ClearDo });
+    Frame::new(t, fit(c, t, go.y + go.h), out, title, top)
 }
 
 /// The browser's own settings, in the groups the stock browser keeps them

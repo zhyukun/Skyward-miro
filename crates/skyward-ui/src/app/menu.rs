@@ -9,6 +9,10 @@ use crate::lang::Text;
 pub enum MenuAct {
     /// Keep the page read as it came, in the downloads.
     Save,
+    /// 隐身 on and off again.
+    Private,
+    /// The page that clears what the browser kept.
+    Clear,
     /// Turn the night colours on, or off.
     Night,
     /// Show one of the three lists: the bookmarks, the history, the
@@ -57,7 +61,7 @@ pub const MENU: [[MenuItem; MENU_COLS]; MENU_PAGES * MENU_ROWS] = [
         MenuItem { name: own("书签", "書籤", "Bookmarks"), act: MenuAct::Lists(0) },
         MenuItem { name: own("历史", "歷史", "History"), act: MenuAct::Lists(1) },
         MenuItem { name: own("下载", "下載", "Downloads"), act: MenuAct::Lists(2) },
-        MenuItem { name: own("隐身", "隱身", "Private"), act: MenuAct::Soon },
+        MenuItem { name: own("隐身", "隱身", "Private"), act: MenuAct::Private },
     ],
     [
         MenuItem { name: own("复制链接", "複製連結", "Copy link"), act: MenuAct::Copy },
@@ -77,7 +81,7 @@ pub const MENU: [[MenuItem; MENU_COLS]; MENU_PAGES * MENU_ROWS] = [
         MenuItem { name: own("标记广告", "標記廣告", "Mark ad"), act: MenuAct::Soon },
         MenuItem { name: own("网站设定", "網站設定", "Site settings"), act: MenuAct::Soon },
         MenuItem { name: own("浏览器标识", "瀏覽器識別", "Identity"), act: MenuAct::Soon },
-        MenuItem { name: own("清除数据", "清除資料", "Clear data"), act: MenuAct::Soon },
+        MenuItem { name: own("清除数据", "清除資料", "Clear data"), act: MenuAct::Clear },
         MenuItem { name: own("关闭", "關閉", "Close"), act: MenuAct::Close },
     ],
     [
@@ -134,8 +138,10 @@ mod tests {
     fn a_cell_with_nothing_behind_it_says_so() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::BrowserMenu, W, H, PPD);
-        // Private, the first page's fifth cell.
-        tap(&mut app, &f, &i, Action::MenuDo(4));
+        // Find in page, the third page's third cell.
+        app.state.menu_page = 2;
+        app.refresh();
+        tap(&mut app, &f, &i, Action::MenuDo(22));
         assert_eq!(app.screen(), Screen::BrowserMenu, "the menu stays open");
         assert_eq!(toast(&app), Some(app.state.lang.pick(BROWSE_SOON)));
     }

@@ -242,6 +242,7 @@ pub enum Screen {
     BrowserLook,
     /// What the page read is made of: its address, title, words and links.
     BrowserInfo,
+    BrowserClear,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
     SkyExplorer,
@@ -572,6 +573,12 @@ pub enum Action {
     LinkInfo,
     LinkShare,
     LinkMenuClose,
+    /// 隐身 on and off again.
+    BrowsePrivate,
+    /// Tick or untick what the clear-data page would clear.
+    ClearPick(usize),
+    /// Clear what the page has ticked.
+    ClearDo,
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),
