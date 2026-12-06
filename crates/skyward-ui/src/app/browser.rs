@@ -119,6 +119,52 @@ impl Site {
     }
 }
 
+/// The hosts whose links are ads or counting, written into the build: there
+/// is no list to fetch, and a recovery reads a page now and then rather than
+/// every day. A link on one of them, or on a name under one, is taken out of
+/// the page before it is shown.
+pub const AD_HOSTS: [&str; 32] = [
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com",
+    "adservice.google.com",
+    "google-analytics.com",
+    "googletagmanager.com",
+    "googletagservices.com",
+    "adnxs.com",
+    "adsrvr.org",
+    "rubiconproject.com",
+    "pubmatic.com",
+    "openx.net",
+    "criteo.com",
+    "criteo.net",
+    "taboola.com",
+    "outbrain.com",
+    "casalemedia.com",
+    "smartadserver.com",
+    "adcolony.com",
+    "applovin.com",
+    "unityads.unity3d.com",
+    "inmobi.com",
+    "chartboost.com",
+    "vungle.com",
+    "ironsrc.com",
+    "gdt.qq.com",
+    "tanx.com",
+    "pos.baidu.com",
+    "hm.baidu.com",
+    "cnzz.com",
+    "umeng.com",
+    "talkingdata.com",
+];
+
+/// Whether `url` points at one of those hosts.
+pub fn ad_link(url: &str) -> bool {
+    let host = host_of(url);
+    host.split('.').count() > 0
+        && AD_HOSTS.iter().any(|ad| host == *ad || host.ends_with(&format!(".{ad}")))
+}
+
 /// The host `url` names, as a site is known by: no scheme, port or path,
 /// and in lower case.
 pub fn host_of(url: &str) -> String {
@@ -283,7 +329,22 @@ impl App {
 
     /// The page the runtime read at `url`, or why it could not be.
     pub fn browsed(&mut self, url: String, page: Result<Page, String>) {
-        let site = self.site(&host_of(&url));
+        // What the blocker takes out is taken out before the page is shown,
+        // so its links are neither touched nor sniffed, and the page's own
+        // text reads as it did.
+        let host = host_of(&url);
+        let mut page = page;
+        let mut taken = 0;
+        if self.state.adblock && !self.state.ads_ok.iter().any(|kept| kept == &host) {
+            if let Ok(read) = &mut page {
+                let before = read.links.len();
+                read.links.retain(|link| !ad_link(&link.url));
+                taken = before - read.links.len();
+            }
+        }
+        self.state.blocked += taken as u64;
+        self.state.blocked_here = taken;
+        let site = self.site(&host);
         let private = self.state.private || site.is_some_and(|site| site.private);
         let reader = site.is_some_and(|site| site.reader);
         let browser = &mut self.state.browser;
@@ -309,6 +370,37 @@ impl App {
             false => BROWSE_PRIVATE_OFF,
         };
         self.say(self.state.lang.pick(said), now);
+        self.refresh();
+    }
+
+    /// Turn the blocker on or off, as the page's switch says.
+    pub(super) fn ads_toggle(&mut self) {
+        self.state.adblock = !self.state.adblock;
+        self.refresh();
+    }
+
+    /// Let the site the address bar names through the blocker, or hold it to
+    /// it again.
+    pub(super) fn ads_site(&mut self, now: u64) {
+        let host = host_of(&self.state.browser.url);
+        if host.is_empty() {
+            self.say(self.state.lang.pick(BROWSE_ADS_NEED_SITE), now);
+            return;
+        }
+        match self.state.ads_ok.iter().position(|kept| kept == &host) {
+            Some(at) => {
+                self.state.ads_ok.remove(at);
+            }
+            None => self.state.ads_ok.push(host),
+        }
+        self.refresh();
+    }
+
+    /// Put the count back to none.
+    pub(super) fn ads_clear(&mut self, now: u64) {
+        self.state.blocked = 0;
+        self.state.blocked_here = 0;
+        self.say(self.state.lang.pick(BROWSE_ADS_CLEARED), now);
         self.refresh();
     }
 
@@ -481,6 +573,21 @@ pub const BROWSE_SNIFF_NOTE: Text = own(
     "The archives, images and packages the page names are listed here; a row hands that file to the downloads, which keep it in Download."
 );
 pub const BROWSE_SNIFF_STARTED: Text = own("已放进下载，存成 ", "已放進下載，存成 ", "Handed to the downloads as ");
+
+/// The page that says what the blocker takes out, and what it counts.
+pub const BROWSE_ADS: Text = own("广告拦截", "廣告攔截", "Ad blocking");
+pub const BROWSE_ADS_BLOCK: Text = own("拦截广告与统计链接", "攔截廣告與統計連結", "Block ad and counting links");
+pub const BROWSE_ADS_SITE: Text = own("这个网站不拦", "這個網站不攔", "Leave this site alone");
+pub const BROWSE_ADS_COUNT: Text = own("已经拦下", "已經攔下", "Taken out so far");
+pub const BROWSE_ADS_CLEAR: Text = own("清除计数", "清除計數", "Clear the count");
+pub const BROWSE_ADS_HERE: Text = own("这一页拦下 ", "這一頁攔下 ", "Taken out of this page: ");
+pub const BROWSE_ADS_CLEARED: Text = own("计数已清零", "計數已清零", "The count is back to none");
+pub const BROWSE_ADS_NEED_SITE: Text = own("先打开一个网页，才能给它开例外。", "先開啟一個網頁，才能給它開例外。", "Open a page first to make an exception of its site.");
+pub const BROWSE_ADS_NOTE: Text = own(
+    "名单随程序写在里面：几十个广告与统计的域名。被拦掉的是指向它们的链接，点不到，也进不了嗅探；页面上的文字一行不改。",
+    "名單隨程式寫在裡面：幾十個廣告與統計的網域。被攔掉的是指向它們的連結，點不到，也進不了嗅探；頁面上的文字一行不改。",
+    "The list is written into the build: a few dozen ad and counting hosts. What a link to one of them is taken out of the page, so it cannot be touched or sniffed; no line of the page's text is changed."
+);
 
 /// The pages whose sites are treated in ways of their own.
 pub const BROWSE_SITES: Text = own("网站设定", "網站設定", "Site settings");
@@ -840,6 +947,80 @@ mod tests {
             "and it goes into the downloads folder"
         );
         assert_eq!(toast(&app), Some(format!("已放进下载，存成 Example.html").as_str()));
+    }
+
+    /// A page with one link on a counting host, and one that is not.
+    fn counted_page() -> Page {
+        Page {
+            url: "http://example.com".into(),
+            title: "Example".into(),
+            text: vec!["A page of words.".into()],
+            links: vec![
+                Link { name: "More".into(), url: "http://example.com/more".into() },
+                Link { name: "Ad".into(), url: "https://ads.doubleclick.net/a.gif".into() },
+                Link { name: "Count".into(), url: "https://www.google-analytics.com/collect".into() },
+            ],
+        }
+    }
+
+    #[test]
+    fn a_link_on_a_counting_host_is_taken_out_of_the_page() {
+        assert!(ad_link("https://ads.doubleclick.net/a.gif"), "an ad host");
+        assert!(ad_link("https://www.google-analytics.com/collect"), "a counting one, under its own name");
+        assert!(!ad_link("https://example.com/doubleclick.net"), "a path is not a host");
+        assert!(!ad_link("https://notdoubleclick.net/a"), "nor a name that only ends alike");
+
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(counted_page()));
+        let page = app.state.browser.here().expect("the page is kept");
+        assert_eq!(page.links.len(), 1, "the two on those hosts are gone");
+        assert_eq!(page.links[0].name, "More");
+        assert_eq!(app.state.blocked, 2, "and counted");
+        assert_eq!(app.state.blocked_here, 2, "of this page's own");
+        assert_eq!(page.text, ["A page of words."], "the page's text is left as it was");
+    }
+
+    #[test]
+    fn the_blocker_off_takes_nothing_out() {
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.state.adblock = false;
+        app.browsed("http://example.com".into(), Ok(counted_page()));
+        assert_eq!(app.state.browser.here().unwrap().links.len(), 3);
+        assert_eq!(app.state.blocked, 0);
+    }
+
+    #[test]
+    fn a_site_let_through_keeps_its_links() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserAds, W, H, PPD);
+        app.state.browser.url = "http://example.com".into();
+        app.refresh();
+        tap(&mut app, &f, &i, Action::AdsSite);
+        assert_eq!(app.state.ads_ok, ["example.com"], "the site is let through");
+        app.browsed("http://example.com".into(), Ok(counted_page()));
+        assert_eq!(app.state.browser.here().unwrap().links.len(), 3, "and keeps what it names");
+        assert_eq!(app.state.blocked, 0);
+    }
+
+    #[test]
+    fn the_count_is_put_back_to_none() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserAds, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(counted_page()));
+        assert_eq!(app.state.blocked, 2);
+        tap(&mut app, &f, &i, Action::AdsClear);
+        assert_eq!((app.state.blocked, app.state.blocked_here), (0, 0));
+        assert_eq!(toast(&app), Some("计数已清零"));
+    }
+
+    #[test]
+    fn the_advanced_group_opens_the_blocker_s_page() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserSettings, W, H, PPD);
+        app.open(Screen::BrowserSet(3));
+        app.refresh();
+        tap(&mut app, &f, &i, Action::SetRow(0));
+        assert_eq!(app.screen(), Screen::BrowserAds, "the ad blocking row opens its page");
     }
 
     #[test]

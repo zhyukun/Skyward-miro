@@ -252,6 +252,8 @@ pub enum Screen {
     /// The sites treated in ways of their own, and the page of one of them.
     BrowserSites,
     BrowserSite(usize),
+    /// What the ad blocker takes out, and how much it has.
+    BrowserAds,
     BrowserPrivacy,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
@@ -607,6 +609,12 @@ pub enum Action {
     SitePrivate(usize),
     /// Treat the site at this place as any other again.
     SiteForget(usize),
+    /// Turn the ad blocker on or off.
+    AdsToggle,
+    /// Let the site the bar names through the blocker, or hold it to it.
+    AdsSite,
+    /// Put the count of what was taken out back to none.
+    AdsClear,
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),

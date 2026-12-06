@@ -94,6 +94,10 @@ pub struct Browser {
     pub bar: Bar,
     /// The sites treated in ways of their own, the newest first.
     pub sites: Vec<SiteKept>,
+    /// Whether links to ad and counting hosts are taken out of a page.
+    pub adblock: bool,
+    /// The hosts let through the blocker.
+    pub ads_ok: Vec<String>,
 }
 
 /// One site as it is kept: the identity its pages are asked for under, and
@@ -126,7 +130,16 @@ pub struct Bar {
 
 impl Default for Browser {
     fn default() -> Self {
-        Browser { history: Vec::new(), bookmarks: Vec::new(), engine: 0, identity: 0, bar: Bar::default(), sites: Vec::new() }
+        Browser {
+            history: Vec::new(),
+            bookmarks: Vec::new(),
+            engine: 0,
+            identity: 0,
+            bar: Bar::default(),
+            sites: Vec::new(),
+            adblock: true,
+            ads_ok: Vec::new(),
+        }
     }
 }
 
@@ -294,6 +307,8 @@ impl Settings {
                     .take(SITES_KEPT)
                     .map(|site| SiteKept { host: site.host.clone(), identity: site.identity, reader: site.reader, private: site.private })
                     .collect(),
+                adblock: state.adblock,
+                ads_ok: state.ads_ok.iter().take(SITES_KEPT).cloned().collect(),
             },
             extra: serde_json::Map::new(),
         }
@@ -390,6 +405,8 @@ impl Settings {
                 private: site.private,
             })
             .collect();
+        state.adblock = self.browser.adblock;
+        state.ads_ok = self.browser.ads_ok.iter().take(SITES_KEPT).filter(|host| known_host(host)).map(|host| host.to_ascii_lowercase()).collect();
         let bar = &self.browser.bar;
         let now = &state.look;
         state.look = Look {
@@ -728,6 +745,8 @@ mod tests {
                     SiteKept { host: "EXAMPLE.com".into(), identity: Some(9), reader: true, private: true },
                     SiteKept { host: "not a host/with a path".into(), ..SiteKept::default() },
                 ],
+                adblock: false,
+                ads_ok: vec!["example.com".into(), "not a host".into()],
             },
             ..Settings::default()
         };
@@ -744,6 +763,8 @@ mod tests {
         assert_eq!(state.sites[0].host, "example.com", "in lower case");
         assert_eq!(state.sites[0].identity, Some(IDENTITIES.len() - 1), "a place among those offered");
         assert!(state.sites[0].reader && state.sites[0].private);
+        assert!(!state.adblock, "the blocker as it was left");
+        assert_eq!(state.ads_ok, ["example.com"], "and the sites let through, nothing else");
     }
 
     #[test]

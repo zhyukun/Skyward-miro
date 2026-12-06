@@ -881,6 +881,9 @@ impl App {
             Action::SiteReader(k) => self.site_reader(k),
             Action::SitePrivate(k) => self.site_private(k),
             Action::SiteForget(k) => return self.site_forget(k, now),
+            Action::AdsToggle => self.ads_toggle(),
+            Action::AdsSite => self.ads_site(now),
+            Action::AdsClear => self.ads_clear(now),
             Action::IdentityPick(k) => {
                 if k < IDENTITIES.len() && self.state.identity != k {
                     self.state.identity = k;
@@ -924,6 +927,7 @@ impl App {
                     (0, 0) => self.act(Action::SetChoice(k), now),
                     (0, 2) => self.act(Action::Open(Screen::SkyDownload), now),
                     (1, 0) => self.act(Action::Open(Screen::BrowserLook), now),
+                    (3, 0) => self.act(Action::Open(Screen::BrowserAds), now),
                     (3, 3) => self.act(Action::Open(Screen::BrowserIdentity), now),
                     (4, 1) => self.act(Action::Open(Screen::BrowserTerms), now),
                     (4, 2) => self.act(Action::Open(Screen::BrowserPrivacy), now),

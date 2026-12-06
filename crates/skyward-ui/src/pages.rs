@@ -5,7 +5,9 @@ use crate::app::{
     BROWSE_PRIVATE, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
     BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
     BROWSE_OFFLINE, BROWSE_OFFLINE_CLOSED, BROWSE_OFFLINE_EMPTY, BROWSE_OFFLINE_NOTE, BROWSE_OFFLINE_WHY,
+    BROWSE_ADS, BROWSE_ADS_BLOCK, BROWSE_ADS_CLEAR, BROWSE_ADS_COUNT, BROWSE_ADS_HERE, BROWSE_ADS_NOTE, BROWSE_ADS_SITE,
     BROWSE_SITE_ADD, BROWSE_SITE_FORGET, BROWSE_SITE_IDENTITY_SAME, BROWSE_SITE_PRIVATE, BROWSE_SITE_READER,
+    host_of,
     BROWSE_SITES, BROWSE_SITES_EMPTY, BROWSE_SITES_NOTE, Site,
     BROWSE_PRIVACY, BROWSE_PRIVACY_PARA, BROWSE_TERMS, BROWSE_TERMS_PARA, BROWSE_IDENTITY, BROWSE_IDENTITY_NONE, BROWSE_SNIFF, BROWSE_SNIFF_EMPTY, BROWSE_SNIFF_NOTE, IDENTITIES, identity,
     BROWSE_MENU, BROWSE_TABS_EMPTY, ENGINES, BROWSE_TO_DOWNLOADS, MENU, MENU_COLS, MENU_PAGES, MENU_ROWS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
@@ -142,6 +144,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserOffline => browser_offline(cx),
         Screen::BrowserSites => browser_sites(cx),
         Screen::BrowserSite(k) => browser_site(cx, k),
+        Screen::BrowserAds => browser_ads(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2582,6 +2585,36 @@ pub fn browser_sniff(cx: &Ctx) -> Frame {
     Frame::new(t, fit(c, t, y), out, title, top)
 }
 
+/// What the blocker takes out, how much it has, and the switch, the
+/// exception for the site the bar names and the button that puts the count
+/// back to none.
+pub fn browser_ads(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(BROWSE_ADS);
+    let mut c = page(cx);
+    let top = m.content_top;
+    let host = host_of(&s.browser.url);
+    let let_through = !host.is_empty() && s.ads_ok.iter().any(|kept| kept == &host);
+    // The count is a reading, not a way into another page: no arrow for it.
+    let total = s.blocked.to_string();
+    let rows = [
+        Row::new(l.pick(BROWSE_ADS_BLOCK)).trail(Trail::Switch(s.adblock)),
+        Row::new(l.pick(BROWSE_ADS_SITE)).trail(Trail::Check(let_through)),
+        Row::new(l.pick(BROWSE_ADS_COUNT)).trail(Trail::Text(total.as_str())),
+    ];
+    let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
+    // The count is the page's to read, not a control: only the two switches
+    // above answer a finger.
+    let mut out = hits(&list.rows[..2], &[Action::AdsToggle, Action::AdsSite]);
+    let here = format!("{}{}", l.pick(BROWSE_ADS_HERE), s.blocked_here);
+    let here = widgets::footnote(&mut c, t, f, list.bottom + m.dp(8.0), &here);
+    let note = widgets::footnote(&mut c, t, f, here + m.dp(6.0), l.pick(BROWSE_ADS_NOTE));
+    let clear = widgets::button(&mut c, t, f, note + m.dp(12.0), l.pick(BROWSE_ADS_CLEAR));
+    out.push(Hit { rect: clear, action: Action::AdsClear });
+    Frame::new(t, fit(c, t, clear.y + clear.h), out, title, top)
+}
+
 /// The ways `site` is treated, in a line for the list that names it.
 fn site_ways(site: &Site, l: Lang) -> String {
     let mut ways: Vec<String> = Vec::new();
@@ -2850,7 +2883,10 @@ pub fn browser_set(cx: &Ctx, group: usize) -> Frame {
         ),
         3 => (
             vec![
-                Row::new(l.pick(own("广告拦截", "廣告攔截", "Ad blocking"))).trail(Trail::Value(yes)),
+                Row::new(l.pick(BROWSE_ADS)).trail(Trail::Value(match s.adblock {
+                    true => yes,
+                    false => no,
+                })),
                 Row::new(l.pick(own("嗅探按钮", "嗅探按鈕", "Sniff button"))).trail(Trail::Value(no)),
                 Row::new(l.pick(own("返回手势翻页", "返回手勢翻頁", "Swipe to go back"))).trail(Trail::Value(yes)),
                 Row::new(l.pick(own("浏览器标识", "瀏覽器識別", "Identity"))).trail(Trail::Value(l.pick(identity(s.identity).name))),

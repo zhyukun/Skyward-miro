@@ -255,6 +255,14 @@ pub struct State {
     /// The sites treated in ways of their own, in the order their pages were
     /// added.
     pub sites: Vec<Site>,
+    /// Whether links to ad and counting hosts are taken out of a page.
+    pub adblock: bool,
+    /// The hosts let through the blocker.
+    pub ads_ok: Vec<String>,
+    /// How many links have been taken out since the count was cleared.
+    pub blocked: u64,
+    /// How many the page read last had taken out of it.
+    pub blocked_here: usize,
     /// Why there are none, where the folder could not be read.
     pub offline_why: Option<String>,
     /// The folder of internal storage a file to install is chosen in, its
@@ -465,6 +473,10 @@ impl Default for State {
             offline: Vec::new(),
             offline_why: None,
             sites: Vec::new(),
+            adblock: true,
+            ads_ok: Vec::new(),
+            blocked: 0,
+            blocked_here: 0,
             traffic: Traffic::default(),
         }
     }

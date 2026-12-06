@@ -458,7 +458,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 221] = [
+    let pages: [PageShot; 223] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1157,6 +1157,16 @@ fn main() -> Result<()> {
                     saved("gfan-thread-2-1.html", 2 * 1024 * 1024, 1_780_800_000),
                 ]),
             );
+        }),
+        ("255-take-browser-ads-light", Screen::BrowserAds, false, &|app| {
+            app.state.browser.url = "https://bbs.gfan.com/forum-2-1.html".into();
+            app.state.blocked = 1284;
+            app.state.blocked_here = 3;
+        }),
+        ("256-take-browser-ads-dark", Screen::BrowserAds, true, &|app| {
+            app.state.browser.url = "https://bbs.gfan.com/forum-2-1.html".into();
+            app.state.blocked = 1284;
+            app.state.blocked_here = 3;
         }),
         ("251-take-browser-sniff-light", Screen::BrowserSniff, false, &|app| {
             let mut page = read_page();
