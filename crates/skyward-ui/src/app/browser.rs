@@ -21,6 +21,51 @@ pub struct Browser {
     pub bookmarks: Vec<String>,
 }
 
+/// A search engine the browser can look words up in: its name in the three
+/// tongues, and the address a query is put behind.
+pub struct Engine {
+    pub name: Text,
+    pub query: &'static str,
+}
+
+/// The engines offered, the first one taken until another is chosen.
+pub const ENGINES: [Engine; 4] = [
+    Engine { name: own("必应", "Bing", "Bing"), query: "https://www.bing.com/search?q=" },
+    Engine { name: own("百度", "Baidu", "Baidu"), query: "https://www.baidu.com/s?wd=" },
+    Engine { name: own("谷歌", "Google", "Google"), query: "https://www.google.com/search?q=" },
+    Engine { name: own("DuckDuckGo", "DuckDuckGo", "DuckDuckGo"), query: "https://duckduckgo.com/?q=" },
+];
+
+/// Whether what was typed is an address rather than words to look up: it
+/// names a scheme, or holds a dot and no room between its parts.
+pub fn is_address(typed: &str) -> bool {
+    let typed = typed.trim();
+    if typed.is_empty() || typed.chars().any(char::is_whitespace) {
+        return false;
+    }
+    typed.contains("://") || (typed.contains('.') && !typed.starts_with('.') && !typed.ends_with('.'))
+}
+
+/// Where `words` are looked up in the engine at `which`.
+pub fn search_url(which: usize, words: &str) -> String {
+    let engine = &ENGINES[which.min(ENGINES.len() - 1)];
+    format!("{}{}", engine.query, escape(words.trim()))
+}
+
+/// Words as an address holds them: everything but the letters and digits
+/// that need no escape given as `%` and its byte in hex.
+fn escape(words: &str) -> String {
+    let mut out = String::new();
+    for byte in words.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(*byte as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 impl Browser {
     pub fn new() -> Browser {
         Browser { url: String::new(), page: None, opening: false, history: Vec::new(), bookmarks: Vec::new() }
@@ -59,7 +104,15 @@ impl Default for Browser {
 impl App {
     /// Open the address the bar shows, made whole: the runtime reads it.
     pub(super) fn browse_typed(&mut self) -> Vec<Effect> {
-        let Some(url) = address(&self.state.browser.url) else { return Vec::new() };
+        let typed = self.state.browser.url.trim().to_string();
+        // An address is read as one; anything else is words to look up in
+        // the engine that is chosen.
+        let Some(url) = (match is_address(&typed) {
+            true => address(&typed),
+            false => Some(search_url(self.state.engine, &typed)),
+        }) else {
+            return Vec::new();
+        };
         self.browse_to(url)
     }
 
@@ -243,10 +296,59 @@ mod tests {
     }
 
     #[test]
+    fn words_are_looked_up_and_an_address_is_read_as_one() {
+        assert!(is_address("example.com/a"), "a name with a dot is an address");
+        assert!(is_address("http://example.com"), "a scheme makes one too");
+        assert!(!is_address("安卓 教程"), "words with a room between them are looked up");
+        assert!(!is_address("安卓"), "and so is a name with no dot");
+        assert_eq!(
+            search_url(0, "安卓 教程"),
+            "https://www.bing.com/search?q=%E5%AE%89%E5%8D%93+%E6%95%99%E7%A8%8B",
+            "words go in the address escaped"
+        );
+    }
+
+    #[test]
+    fn the_engine_chosen_is_where_words_go() {
+        let mut app = App::new(Screen::SkyBrowser, W, H, PPD);
+        app.state.browser.url = "安卓 教程".into();
+        assert_eq!(
+            app.browse_typed(),
+            vec![Effect::Browse("https://www.bing.com/search?q=%E5%AE%89%E5%8D%93+%E6%95%99%E7%A8%8B".into())],
+            "words go to the engine taken"
+        );
+        app.state.engine = 2;
+        app.state.browser.url = "安卓 教程".into();
+        assert_eq!(
+            app.browse_typed(),
+            vec![Effect::Browse("https://www.google.com/search?q=%E5%AE%89%E5%8D%93+%E6%95%99%E7%A8%8B".into())],
+            "another engine is another address"
+        );
+        app.state.browser.url = "example.com/a".into();
+        assert_eq!(app.browse_typed(), vec![Effect::Browse("http://example.com/a".into())], "an address is read as one");
+    }
+
+    #[test]
+    fn the_engine_row_opens_the_four_and_the_one_picked_shows() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserSet(0), W, H, PPD);
+        app.refresh();
+        tap(&mut app, &f, &i, Action::SetRow(0));
+        assert_eq!(app.state.set_choice, Some(0), "the engines open over the row");
+        tap(&mut app, &f, &i, Action::SetPick(3));
+        assert_eq!(app.state.engine, 3, "DuckDuckGo is taken");
+        assert_eq!(app.state.set_choice, None, "and the choices close");
+        tap(&mut app, &f, &i, Action::SetRow(0));
+        let frame = app.frame(&f, &i);
+        let offered = frame.hits.iter().filter(|h| matches!(h.action, Action::SetPick(_))).count();
+        assert_eq!(offered, ENGINES.len(), "the four engines are offered again");
+    }
+
+    #[test]
     fn a_setting_not_built_yet_says_so() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::BrowserSet(0), W, H, PPD);
-        tap(&mut app, &f, &i, Action::SetRow(0));
+        tap(&mut app, &f, &i, Action::SetRow(1));
         assert_eq!(app.screen(), Screen::BrowserSet(0), "the page stays");
         assert_eq!(toast(&app), Some(app.state.lang.pick(BROWSE_SOON)));
     }

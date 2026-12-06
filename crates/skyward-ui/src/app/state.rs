@@ -65,6 +65,8 @@ pub struct State {
     pub bround: usize,
     /// The row of the browser's settings whose choices are open, if any.
     pub set_choice: Option<usize>,
+    /// Where words typed in the bar are looked up: a place in [`ENGINES`].
+    pub engine: usize,
     /// The language was chosen on the language page, now or at an earlier
     /// start, where otherwise it is the one the system names.
     pub language_chosen: bool,
@@ -308,6 +310,7 @@ impl Default for State {
             menu_page: 0,
             bround: 0,
             set_choice: None,
+            engine: 0,
             lang: Lang::Hans,
             language_chosen: false,
             dark: false,

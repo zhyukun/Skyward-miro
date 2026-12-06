@@ -2,7 +2,7 @@ use crate::app::{
     ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, BROWSE_ADD_BOOKMARK, BROWSE_BOOKMARKS, BROWSE_BOOKMARKS_EMPTY,
     BROWSE_CLEAR_HISTORY, BROWSE_DOWNLOADS, BROWSE_DOWNLOADS_EMPTY, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
     BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
-    BROWSE_MENU, BROWSE_TABS_EMPTY, BROWSE_TO_DOWNLOADS, MENU, MENU_COLS, MENU_PAGES, MENU_ROWS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
+    BROWSE_MENU, BROWSE_TABS_EMPTY, ENGINES, BROWSE_TO_DOWNLOADS, MENU, MENU_COLS, MENU_PAGES, MENU_ROWS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
     SHARE_FOLDER, SHARE_HEADING, SHARE_HINT, SHARE_NEED_NETWORK, SHARE_ON_HINT, SHARE_SAVE_TO, SHARE_START,
@@ -2535,7 +2535,7 @@ pub fn browser_set(cx: &Ctx, group: usize) -> Frame {
         ),
         _ => (
             vec![
-                Row::new(l.pick(own("搜索引擎", "搜尋引擎", "Search engine"))).trail(Trail::Value(l.pick(own("必应", "Bing", "Bing")))),
+                Row::new(l.pick(own("搜索引擎", "搜尋引擎", "Search engine"))).trail(Trail::Value(l.pick(ENGINES[s.engine.min(ENGINES.len() - 1)].name))),
                 Row::new(l.pick(own("主页", "首頁", "Home page"))).trail(Trail::Value(l.pick(own("地址页", "網址頁", "Address page")))),
                 Row::new(l.pick(own("下载", "下載", "Downloads"))).trail(Trail::Value(l.pick(SKY_DOWNLOAD))),
                 Row::new(l.pick(own("新标签打开", "新分頁開啟", "Open in a new tab"))).trail(Trail::Value(no)),
@@ -2549,11 +2549,14 @@ pub fn browser_set(cx: &Ctx, group: usize) -> Frame {
     // The row whose choices are open has them drawn over the page, the one
     // taken ticked, as the stock one opens a list of them.
     let mut y = list.bottom;
-    if group == 1
-        && s.set_choice == Some(0)
-        && let Some(row) = list.rows.first()
-    {
-        for (k, rect) in widgets::choices(&mut c, t, f, *row, &rounds, Some(s.bround), None).iter().enumerate() {
+    let engines: Vec<&str> = ENGINES.iter().map(|engine| l.pick(engine.name)).collect();
+    let (names, chosen): (&[&str], usize) = match (group, s.set_choice) {
+        (0, Some(0)) => (&engines, s.engine.min(ENGINES.len() - 1)),
+        (1, Some(0)) => (&rounds, s.bround.min(2)),
+        _ => (&[], 0),
+    };
+    if let Some(row) = list.rows.first().filter(|_| !names.is_empty()) {
+        for (k, rect) in widgets::choices(&mut c, t, f, *row, names, Some(chosen), None).iter().enumerate() {
             out.push(Hit { rect: *rect, action: Action::SetPick(k) });
         }
     }

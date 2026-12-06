@@ -439,7 +439,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 208] = [
+    let pages: [PageShot; 209] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1093,6 +1093,10 @@ fn main() -> Result<()> {
             app.state.set_choice = Some(0);
         }),
         ("240-take-browser-set-about-light", Screen::BrowserSet(4), false, &|_| {}),
+        ("242-take-browser-set-engine-light", Screen::BrowserSet(0), false, &|app| {
+            app.state.engine = 1;
+            app.state.set_choice = Some(0);
+        }),
         ("234-take-browser-menu-light", Screen::BrowserMenu, false, &|_| {}),
         ("235-take-browser-menu-2-dark", Screen::BrowserMenu, true, &|app| app.state.menu_page = 1),
         ("236-take-browser-menu-3-light", Screen::BrowserMenu, false, &|app| app.state.menu_page = 2),
