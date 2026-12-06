@@ -8,6 +8,7 @@ pub mod iface;
 pub mod reach;
 pub mod release;
 pub mod segments;
+pub mod share;
 pub mod supplicant;
 pub mod wlan;
 
