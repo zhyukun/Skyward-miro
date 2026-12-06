@@ -98,6 +98,20 @@ pub fn identity(which: usize) -> &'static Identity {
 /// take and keep: archives, images, packages.
 const SNIFFABLE: [&str; 13] = ["zip", "7z", "rar", "tar", "gz", "xz", "zst", "img", "iso", "bin", "apk", "jar", "tgz"];
 
+/// The name `words` gives a file, where they read as one: a dot and no
+/// room between the parts, and nothing a name may not hold.
+pub fn named_file(words: &str) -> Option<String> {
+    let words = words.trim();
+    if words.is_empty() || words.chars().any(|c| c.is_whitespace() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
+        return None;
+    }
+    let (stem, tail) = words.rsplit_once('.')?;
+    if stem.is_empty() || tail.is_empty() || !sniffable(words) {
+        return None;
+    }
+    Some(words.chars().take(96).collect())
+}
+
 /// Whether `url` names such a file, read by its last dot past the query.
 pub fn sniffable(url: &str) -> bool {
     let path = url.split(['?', '#']).next().unwrap_or(url);
@@ -258,7 +272,12 @@ impl App {
         let Some(link) = self.state.browser.sniffed().get(k).map(|link| (*link).clone()) else {
             return Vec::new();
         };
-        let name = name_of(&link.url);
+        // The link's own words name the file where they look like one, the
+        // address does when they do not.
+        let name = match named_file(&link.name) {
+            Some(name) => name,
+            None => name_of(&link.url),
+        };
         let said = format!("{}{}", self.state.lang.pick(BROWSE_SNIFF_STARTED), name);
         self.say(&said, now);
         self.dl_push(link.url, name)
@@ -544,6 +563,15 @@ mod tests {
         tap(&mut app, &f, &i, Action::ClearDo);
         assert_eq!(app.screen(), Screen::BrowserClear, "the page stays");
         assert_eq!(toast(&app), Some("一项都没选"));
+    }
+
+    #[test]
+    fn a_file_is_named_by_the_link_where_the_link_names_it() {
+        assert_eq!(named_file("rom.zip").as_deref(), Some("rom.zip"));
+        assert_eq!(named_file("twrp.img").as_deref(), Some("twrp.img"), "an image is a file too");
+        assert_eq!(named_file("example.com"), None, "a dot alone does not make a name");
+        assert_eq!(named_file("the whole page.html"), None, "room between the parts is words, not a name");
+        assert_eq!(named_file("a/b.zip"), None, "a name holds no path");
     }
 
     #[test]
