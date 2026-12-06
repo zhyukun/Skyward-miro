@@ -37,6 +37,9 @@ pub struct State {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    /// The disks the mass storage page can hand to a computer, which of them
+    /// is ticked, and the ones handed over until they are taken back.
+    pub mass: Mass,
     pub reboot: usize,
     /// What the wipe page has chosen, by place in [`WIPES`].
     pub wipe: [bool; WIPES.len()],
@@ -227,6 +230,7 @@ impl Default for State {
             vibrate: true,
             vibration: SLIDER_START,
             file_transfer: true,
+            mass: Mass::default(),
             reboot: 0,
             wipe: [false; WIPES.len()],
             cache_partition: false,

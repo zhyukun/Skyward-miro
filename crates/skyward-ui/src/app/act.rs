@@ -661,6 +661,22 @@ impl App {
                     return vec![Effect::ShareStop];
                 }
             }
+            Action::MassPick(k) => {
+                let mass = &mut self.state.mass;
+                if let Some(Ok(disks)) = &mass.disks {
+                    if k < disks.len() && !mass.serving() {
+                        if let Some(pick) = mass.picked.get_mut(k) {
+                            *pick = !*pick;
+                            self.refresh();
+                        }
+                    }
+                }
+            }
+            Action::MassStop => {
+                if self.state.mass.serving() {
+                    return vec![Effect::MassStop];
+                }
+            }
             Action::Unavailable(text) => self.say(text, now),
         }
         Vec::new()
@@ -928,6 +944,13 @@ impl App {
                     fx.push(Effect::InstallSystem { size: choice.sizes[choice.size] });
                     self.state.install = Install::Systeming { name: choice.name.clone(), stage: None };
                     self.refresh();
+                }
+            }
+            Confirm::Mass => {
+                let disks = self.state.mass.chosen();
+                match disks.is_empty() {
+                    true => self.say(l.pick(MASS_NONE_PICKED), now),
+                    false => fx.push(Effect::MassServe(disks)),
                 }
             }
         }

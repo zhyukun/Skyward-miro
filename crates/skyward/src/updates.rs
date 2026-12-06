@@ -68,6 +68,7 @@ pub enum Event {
     Ended(End),
 }
 
+#[derive(Debug)]
 pub enum End {
     Downloaded,
     /// The file taken from an address is whole, where it was asked to go.

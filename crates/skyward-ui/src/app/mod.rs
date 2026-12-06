@@ -54,6 +54,7 @@ mod input;
 mod install;
 mod keys;
 mod manager;
+mod mass;
 mod mount;
 mod nav;
 mod partition;
@@ -81,6 +82,7 @@ pub use filesystem::*;
 pub use frame::*;
 pub use install::*;
 pub use manager::*;
+pub use mass::*;
 pub use mount::*;
 pub use partition::*;
 pub use prefs::*;
@@ -285,6 +287,8 @@ pub enum Confirm {
     RemoveSystem,
     /// Install the system the installer holds with the room chosen.
     InstallSystem,
+    /// Hand the disks ticked on the mass storage page to the computer.
+    Mass,
 }
 
 /// What a control does when touched.
@@ -462,6 +466,12 @@ pub enum Action {
     ShareStart,
     /// Stop serving it.
     ShareStop,
+    /// Tick or untick the disk at this place in the mass storage page's
+    /// list, to hand to the computer.
+    MassPick(usize),
+    /// Take the disks handed to the computer back, and let adb have the
+    /// port again.
+    MassStop,
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -525,6 +535,15 @@ pub enum Effect {
     Cancel,
     /// Read the slot's partitions for the mount page, which has just opened.
     ReadMounts,
+    /// Read the disks the mass storage page can hand to a computer, telling
+    /// them with [`App::set_disks`].
+    ReadDisks,
+    /// Unmount the disks at these names and hand them to the computer as
+    /// mass storage, telling how it went with [`App::mass_out`] or
+    /// [`App::mass_failed`].
+    MassServe(Vec<String>),
+    /// Take the disks back from the computer.
+    MassStop,
     /// Read what the boot control holds of the slots, telling it with
     /// [`App::set_boot_slots`].
     ReadSlots,

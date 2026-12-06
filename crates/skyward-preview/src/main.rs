@@ -12,7 +12,7 @@ use skyward_systems::{Named, Other, Overview, Who};
 use skyward_ui::app::{
     Action, Adding, App, Asked, BackupAt, BackupEnd, BackupEntry, BackupJob, BackupRefusal, Choice, Clip, Damage, Data, DownloadEnd,
     DownloadJob, EraseStop, Field, FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Have, Held, Install, ItemEnd, JobEnd, Key, Keys,
-    MountFailure, MountRow, Part, PartKind, PartStop, Pick, Place, Region, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, State,
+    MountFailure, MountRow, MassDisk, Part, PartKind, PartStop, Pick, Place, Region, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, State,
     SystemChoice, SystemsWork, TermEnd, Touch, UsbDrive, UsbLink, SCREEN_OFF, listed,
 };
 use skyward_ui::canvas::Drawn;
@@ -437,7 +437,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 193] = [
+    let pages: [PageShot; 196] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1074,6 +1074,32 @@ fn main() -> Result<()> {
         }),
         ("207-take-toolbox-light", Screen::Toolbox, false, &|_| {}),
         ("208-take-toolbox-dark", Screen::Toolbox, true, &|_| {}),
+        ("209-take-mass-disks-light", Screen::MassStorage, false, &|app| {
+            app.set_disks(Ok(vec![
+                MassDisk {
+                    name: "sda".into(),
+                    size: 512 << 30,
+                    model: Some("UFS 4.0".into()),
+                    partitions: vec!["sda1".into(), "sda2".into(), "sda3".into(), "sda4".into()],
+                    removable: false,
+                },
+                MassDisk { name: "sdb".into(), size: 128 << 30, model: Some("SDXC".into()), partitions: vec!["sdb1".into()], removable: true },
+            ]));
+            app.state.mass.picked[0] = true;
+        }),
+        ("210-take-mass-out-dark", Screen::MassStorage, true, &|app| {
+            app.set_disks(Ok(vec![MassDisk {
+                name: "sda".into(),
+                size: 512 << 30,
+                model: Some("UFS 4.0".into()),
+                partitions: vec!["sda1".into(), "sda2".into(), "sda3".into(), "sda4".into()],
+                removable: false,
+            }]));
+            app.mass_out(vec!["sda".into()]);
+        }),
+        ("211-take-mass-unreadable-light", Screen::MassStorage, false, &|app| {
+            app.set_disks(Err("read /sys/block/sda/size: Permission denied (os error 13)".into()));
+        }),
     ];
     for (name, screen, dark, set) in pages {
         let mut app = opened(screen, w, h, ppd);

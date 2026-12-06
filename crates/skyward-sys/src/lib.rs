@@ -6,6 +6,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub mod bcb;
+pub mod mass;
 pub mod clock;
 pub mod control;
 pub mod cpu;

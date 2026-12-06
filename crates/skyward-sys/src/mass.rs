@@ -1,0 +1,282 @@
+//! The phone's disks handed to a computer over the USB port: each chosen
+//! disk becomes a LUN of a mass storage function, so the computer sees a
+//! whole disk with the partitions that sit in it, and reads and writes them.
+//!
+//! Nothing of a disk goes out while any of its partitions is mounted: the
+//! kernel refuses a LUN whose backing device is busy, so every mount under
+//! the disk is taken down first, and the page says so.
+
+use crate::{prop, set_prop, usb};
+use anyhow::{bail, ensure, Context, Result};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The gadget the recovery's init builds, and the configuration inside it.
+const GADGET: &str = "/config/usb_gadget/g1";
+const CONFIG: &str = "configs/b.1";
+/// How long the port may take to let go of its functions, or take them up.
+const PORT_TIMEOUT: Duration = Duration::from_secs(8);
+/// The property the page reads to know what is out.
+const OUT: &str = "skyward.usb.mass";
+
+/// A disk the page offers: its name, how large it is, what it calls itself,
+/// and the partitions it holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Disk {
+    /// The kernel's name, such as `sda`: `/dev/block/<name>` is the disk.
+    pub name: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// What the disk calls itself, where it says.
+    pub model: Option<String>,
+    /// The partitions in it, by name, `sda1` and the like.
+    pub partitions: Vec<String>,
+    /// Whether the disk can be taken out, as a card can.
+    pub removable: bool,
+}
+
+impl Disk {
+    /// What the page writes under the name: the size, and what the disk
+    /// holds.
+    pub fn detail(&self) -> (u64, usize) {
+        (self.size, self.partitions.len())
+    }
+}
+
+/// The disks the phone has, in the order the kernel names them, leaving out
+/// what is not a disk of its own: loops, ramdisks, the mapper's devices and
+/// the device-mapper disks made over another.
+pub fn disks() -> Result<Vec<Disk>> {
+    let mut out = Vec::new();
+    let blocks = fs::read_dir("/sys/block").context("read /sys/block")?;
+    for entry in blocks {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !is_disk(&name) {
+            continue;
+        }
+        let dir = entry.path();
+        let sectors: u64 = read(&dir.join("size"))?.parse().context("a disk's size in sectors")?;
+        let model = read(&dir.join("device/model")).ok().filter(|m| !m.is_empty());
+        let removable = read(&dir.join("removable")).map(|r| r == "1").unwrap_or(false);
+        let mut partitions = Vec::new();
+        for part in fs::read_dir(&dir).with_context(|| format!("read {name}'s partitions"))? {
+            let part = part?;
+            let part_name = part.file_name().to_string_lossy().into_owned();
+            if part.path().is_dir() && is_partition(&name, &part_name) {
+                partitions.push(part_name);
+            }
+        }
+        partitions.sort_by_key(|p| partition_number(p));
+        out.push(Disk { name, size: sectors * 512, model, partitions, removable });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+/// The disks out now, as the property kept, empty for none.
+pub fn out() -> Vec<String> {
+    prop(OUT).map(|v| v.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect()).unwrap_or_default()
+}
+
+/// Hand `names` to the computer, one LUN each, after taking every mount of
+/// theirs down. The port goes to `none` first, so adbd and file transfer
+/// let their functions go before the mass storage ones are added.
+pub fn serve(names: &[String]) -> Result<()> {
+    ensure!(!names.is_empty(), "no disk was chosen");
+    let gadget = Path::new(GADGET);
+    ensure!(gadget.is_dir(), "this phone's recovery builds no USB gadget at {GADGET}");
+    let mut taken = Vec::new();
+    for name in names {
+        let disk = device(name)?;
+        ensure!(disk.exists(), "{name} is not a disk this phone has");
+        unmount_disk(name).with_context(|| format!("take {name}'s partitions down"))?;
+        taken.push((name.clone(), disk));
+    }
+    // The port lets go of adb and of file transfer, and every function
+    // goes off with it.
+    usb::set("none", PORT_TIMEOUT).context("take the USB port down")?;
+    clear(gadget).context("clear the gadget's functions")?;
+    for (k, (name, disk)) in taken.iter().enumerate() {
+        let function = gadget.join(format!("functions/mass_storage.{k}"));
+        fs::create_dir_all(&function).with_context(|| format!("add a mass storage function for {name}"))?;
+        write(&function.join("lun.0/file"), &disk.to_string_lossy())?;
+        write(&function.join("lun.0/removable"), "0")?;
+        write(&function.join("lun.0/cdrom"), "0")?;
+        let link = gadget.join(CONFIG).join(format!("f{}", k + 1));
+        std::os::unix::fs::symlink(&function, &link).with_context(|| format!("link {name} into the port's configuration"))?;
+    }
+    let controller = controller()?;
+    write(&gadget.join("UDC"), &controller).with_context(|| format!("give the port to {controller}"))?;
+    // The page keeps what is out itself; the property only tells a later
+    // start, so a refused write leaves the disks out all the same.
+    let _ = set_prop(OUT, &taken.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(","));
+    Ok(())
+}
+
+/// Where `/dev` names the disk `name`: under `/dev/block`, as Android's
+/// ueventd makes it, or under `/dev` where it does not.
+fn device(name: &str) -> Result<PathBuf> {
+    let under_block = Path::new("/dev/block").join(name);
+    match under_block.exists() {
+        true => Ok(under_block),
+        false => Ok(Path::new("/dev").join(name)),
+    }
+}
+
+/// Take the disks back: the functions go off, the port goes back to adb,
+/// and the page says nothing is out.
+pub fn release() -> Result<()> {
+    let gadget = Path::new(GADGET);
+    let unbound = write(&gadget.join("UDC"), "");
+    let cleared = clear(gadget);
+    let _ = set_prop(OUT, "");
+    let back = usb::switch(usb::resting(), PORT_TIMEOUT).context("give the port back to adb");
+    unbound?;
+    cleared?;
+    back
+}
+
+/// Take every mass storage function off the gadget, and its links.
+fn clear(gadget: &Path) -> Result<()> {
+    let config = gadget.join(CONFIG);
+    for n in 1..=8 {
+        let link = config.join(format!("f{n}"));
+        if link.symlink_metadata().is_ok() {
+            let _ = fs::remove_file(&link);
+        }
+    }
+    let functions = gadget.join("functions");
+    if let Ok(entries) = fs::read_dir(&functions) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("mass_storage.") {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The port's controller, the one file init names in `sys.usb.controller`.
+fn controller() -> Result<String> {
+    if let Some(name) = prop("sys.usb.controller").filter(|n| !n.is_empty()) {
+        return Ok(name);
+    }
+    let entries = fs::read_dir("/sys/class/udc").context("read /sys/class/udc")?;
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.is_empty() {
+            return Ok(name);
+        }
+    }
+    bail!("this phone's port names no controller")
+}
+
+/// Take down every mount whose device is in `disk`, longest path first, so
+/// that a mount inside another goes before the one holding it.
+fn unmount_disk(disk: &str) -> Result<()> {
+    let mounts = fs::read_to_string("/proc/mounts").context("read /proc/mounts")?;
+    let mut points = Vec::new();
+    for line in mounts.lines() {
+        let mut fields = line.split_whitespace();
+        let (source, point) = (fields.next().unwrap_or_default(), fields.next().unwrap_or_default());
+        if source.is_empty() || point.is_empty() || !source.starts_with("/dev/block/") {
+            continue;
+        }
+        let node = source.rsplit('/').next().unwrap_or_default();
+        if is_partition(disk, node) || (node.starts_with("dm-") && mapped_from(node, disk)) {
+            points.push(point.to_string());
+        }
+    }
+    points.sort_by_key(|p| std::cmp::Reverse(p.len()));
+    for point in points {
+        let name = std::ffi::CString::new(point.clone()).context("a mount point without NUL")?;
+        // Detached: the files are unmounted now, and go once nothing holds
+        // them, which no program of the recovery should.
+        let done = unsafe { libc::umount2(name.as_ptr(), libc::MNT_DETACH) };
+        if done != 0 {
+            bail!("unmount {point}: {}", std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// Whether the device-mapper disk `dm` is made over `disk`.
+fn mapped_from(dm: &str, disk: &str) -> bool {
+    let slaves = PathBuf::from("/sys/block").join(dm).join("slaves");
+    fs::read_dir(slaves)
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                name == disk || is_partition(disk, &name)
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Whether `name` is a disk of its own the page offers.
+fn is_disk(name: &str) -> bool {
+    if ["loop", "ram", "zram", "dm-", "md", "sr", "fd"].iter().any(|p| name.starts_with(p)) {
+        return false;
+    }
+    if name.starts_with("mmcblk") || name.starts_with("nvme") {
+        return !name.contains('p');
+    }
+    if let Some(rest) = name.strip_prefix("sd") {
+        return !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphabetic());
+    }
+    false
+}
+
+/// Whether `part` is a partition of `disk`: `sda1` of `sda`, `mmcblk0p1` of
+/// `mmcblk0`.
+fn is_partition(disk: &str, part: &str) -> bool {
+    let Some(rest) = part.strip_prefix(disk) else { return false };
+    let rest = rest.strip_prefix('p').unwrap_or(rest);
+    !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())
+}
+
+/// A partition's number, for putting the list in order.
+fn partition_number(part: &str) -> u32 {
+    part.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(u32::MAX)
+}
+
+/// A file's first line, trimmed.
+fn read(path: &Path) -> Result<String> {
+    let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    Ok(text.trim().to_string())
+}
+
+/// Put `value` in the file at `path`, as a kernel attribute takes it.
+fn write(path: &Path, value: &str) -> Result<()> {
+    fs::write(path, value).with_context(|| format!("write {} to {}", value, path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disk_is_told_from_what_sits_in_it() {
+        assert!(is_disk("sda"));
+        assert!(is_disk("sdb"));
+        assert!(is_disk("mmcblk0"));
+        assert!(!is_disk("loop0"));
+        assert!(!is_disk("sda1"));
+        assert!(!is_disk("mmcblk0p1"));
+        assert!(!is_disk("dm-0"));
+    }
+
+    #[test]
+    fn a_partition_belongs_to_the_disk_whose_name_begins_it() {
+        assert!(is_partition("sda", "sda1"));
+        assert!(is_partition("sda", "sda32"));
+        assert!(is_partition("mmcblk0", "mmcblk0p1"));
+        assert!(!is_partition("sda", "sdab"));
+        assert!(!is_partition("sda", "sda"));
+        assert!(!is_partition("sda", "sdb1"));
+    }
+}

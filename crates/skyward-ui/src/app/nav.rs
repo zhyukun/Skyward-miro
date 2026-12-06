@@ -285,6 +285,7 @@ impl App {
     pub(super) fn arrive_at(&mut self, s: Screen) -> Vec<Effect> {
         match s {
             Screen::Mount => vec![Effect::ReadMounts],
+            Screen::MassStorage => vec![Effect::ReadDisks],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
             Screen::Partition => vec![Effect::ReadPartitions],
             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],

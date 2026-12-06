@@ -37,7 +37,7 @@ use skyward_sys::uevent;
 use skyward_systems::Who;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
-    FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartRow, PartStop, Place,
+    FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MassDisk, MountFailure, Part, PartKind, PartRow, PartStop, Place,
     RenameRefused, Screen, Shot, SkyDlEnd, SHARE_FAILED, SHARE_FOLDER, SHARE_PORT, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
     INSTALL_UNFINISHED, USB_DRIVE,
 };
@@ -2402,7 +2402,7 @@ impl Pages<'_> {
                     self.app.sky_dl_ended(end, now);
                     ended = true;
                 }
-                updates::Event::Checked(_) | updates::Event::SkywardChecked(_) | updates::Event::Writing { .. } => {
+                updates::Event::Checked(_) | updates::Event::SkywardChecked(_) | updates::Event::Progress(..) | updates::Event::Writing { .. } => {
                     unreachable!("taking a file asks nothing of its own")
                 }
             }
@@ -2619,6 +2619,39 @@ impl Pages<'_> {
             }
             Effect::Cancel => self.cancel_install(now)?,
             Effect::ReadMounts => self.app.set_mounts(self.mounts()),
+            Effect::ReadDisks => {
+                let read = skyward_sys::mass::disks()
+                    .map(|ds| {
+                        ds.into_iter()
+                            .map(|d| MassDisk { name: d.name, size: d.size, model: d.model, partitions: d.partitions, removable: d.removable })
+                            .collect()
+                    })
+                    .map_err(|e| format!("{e:#}"));
+                self.app.set_disks(read);
+            }
+            Effect::MassServe(names) => {
+                // The port cannot carry both: internal storage is let go
+                // before the disks go out.
+                if withhold(&mut self.transfer, &mut self.app, now)? {
+                    match skyward_sys::mass::serve(&names) {
+                        Ok(()) => self.app.mass_out(names),
+                        Err(e) => self.app.mass_failed(format!("{e:#}")),
+                    }
+                }
+            }
+            Effect::MassStop => match skyward_sys::mass::release() {
+                Ok(()) => {
+                    self.app.mass_back();
+                    if self.app.state.file_transfer
+                        && let Some(t) = self.transfer.as_mut()
+                        && let Err(e) = t.offer(true, self.app.state.lang)
+                    {
+                        skyward_sys::kmsg(&format!("file transfer did not come back: {e:#}"))?;
+                        self.app.report(&skyward_ui::fmt::transfer_failed(self.app.state.lang, &format!("{e:#}")), monotonic_ms());
+                    }
+                }
+                Err(e) => self.app.mass_failed(format!("{e:#}")),
+            },
             Effect::ReadSlots => self.app.set_boot_slots(read_slots()),
             Effect::SetSlot(slot) => self.app.slot_switched(set_slot(slot), now),
             Effect::ReadSystems => self.systems()?.send(systems::Task::Read),

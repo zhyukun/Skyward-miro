@@ -156,6 +156,7 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::SwitchSystem => (confirm::SWITCH_AND_REBOOT, false),
         Confirm::RemoveSystem => (confirm::REMOVE, true),
         Confirm::InstallSystem => (confirm::INSTALL, false),
+        Confirm::Mass => (MASS_HAND_OVER, true),
     };
     (s.lang.pick(label), danger)
 }
@@ -1941,6 +1942,28 @@ const SKY_SEND: Text = own("SkySend 互传", "SkySend 互傳", "SkySend");
 const SKY_DOWNLOAD: Text = own("SkyDownload 下载", "SkyDownload 下載", "SkyDownload");
 const FLASH_MASTER: Text = own("线刷大师", "線刷大師", "Flash master");
 const MASS_STORAGE: Text = own("大容量模式", "大容量模式", "Mass storage");
+const MASS_WHAT: Text = own(
+    "把挑好的整块磁盘交给电脑：一块盘在电脑上就是一块硬盘，盘里的分区跟着一起过去，读写都走数据线。交出去之前先卸载盘上的分区，正在用的盘等它空下来再交。",
+    "把挑好的整塊磁碟交給電腦：一塊碟在電腦上就是一塊硬碟，碟裡的分割區跟著一起過去，讀寫都走傳輸線。交出去之前先卸載碟上的分割區，正在用的碟等它空下來再交。",
+    "The disks picked are handed to the computer: one disk is one drive there, its partitions going with it, read and written over the cable. Their partitions are unmounted first, and a disk in use waits until it is free.",
+);
+const MASS_DISKS: Text = own("磁盘", "磁碟", "Disks");
+const MASS_READING: Text = own("正在读磁盘…", "正在讀磁碟…", "Reading the disks…");
+const MASS_UNREADABLE: Text = own("读不到磁盘", "讀不到磁碟", "The disks cannot be read");
+const MASS_NONE: Text = own("没有可以交出去的磁盘", "沒有可以交出去的磁碟", "No disk to hand over");
+const MASS_TAKE_DOWN: Text = own(
+    "交出去的时候这些盘上的分区会先卸载，手机上就看不到它们了；收回来之后要重新解密 data，才能再打开。",
+    "交出去的時候這些碟上的分割區會先卸載，手機上就看不到它們了；收回來之後要重新解密 data，才能再打開。",
+    "Handing them over unmounts their partitions first, so the phone no longer sees them; once taken back, data has to be decrypted again before it opens.",
+);
+const MASS_OUT: Text = own("已经交给电脑", "已經交給電腦", "Handed to the computer");
+const MASS_WHILE_OUT: Text = own(
+    "电脑上现在能看到这些硬盘。改完文件先在电脑上安全弹出，再回到这里收回。开着的时候离不开这一页。",
+    "電腦上現在能看到這些硬碟。改完檔案先在電腦上安全彈出，再回到這裡收回。開著的時候離不開這一頁。",
+    "The computer sees these drives now. Eject them safely there once done, then come back and take them in. The page cannot be left while they are out.",
+);
+const MASS_TAKE_BACK: Text = own("收回磁盘，把端口还给 adb", "收回磁碟，把埠還給 adb", "Take the disks back, and give the port to adb");
+const MASS_HAND_OVER: Text = own("滑动以交给电脑", "滑動以交給電腦", "Slide to hand over");
 const TAKES: Text = own("浏览器与文件管理 · 候选", "瀏覽器與檔案管理 · 候選", "Browser and files · takes");
 const TAKES_HINT: Text = own(
     "同一个功能照不同程序各排一版，样式都摆好了，功能还没接线。挨个点开看过，留下最顺手的那个，其余几版就连同入口一起删掉。",
@@ -2220,11 +2243,72 @@ pub fn flash_master(cx: &Ctx) -> Frame {
 
 /// The phone's disks handed to the computer over its cable.
 pub fn mass_storage(cx: &Ctx) -> Frame {
-    tool_page(
-        cx,
-        MASS_STORAGE,
-        own("选好要把几块盘交给电脑，接上数据线，电脑那边就多出几块硬盘，盘里的分区都能读写。开启前要等一段才让确认；开着的时候不能退出这一页，要先关掉。", "選好要把幾塊盤交給電腦，接上傳輸線，電腦那邊就多出幾塊硬碟，碟裡的分割區都能讀寫。開啟前要等一段才讓確認；開著的時候不能退出這一頁，要先關掉。", "The phone's disks handed to the computer over its cable, as many drives as chosen, their partitions read and written there. Turning it on waits a while before it can be confirmed, and the page cannot be left while it stays on."),
-    )
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let title = l.pick(MASS_STORAGE);
+
+    // Handed over: the disks the computer sees, and the way back.
+    if s.mass.serving() {
+        let head = widgets::section_first(&mut c, t, f, top, l.pick(MASS_OUT));
+        let subs: Vec<String> = s
+            .mass
+            .out
+            .iter()
+            .map(|name| match s.mass.out_disk(name) {
+                Some(d) => format!("{} · {}", fmt::bytes(d.size), d.model.as_deref().unwrap_or("")),
+                None => String::new(),
+            })
+            .collect();
+        let rows: Vec<Row> = s.mass.out.iter().zip(&subs).map(|(name, sub)| Row::new(name).subtitle(sub).trail(Trail::None)).collect();
+        let list = widgets::list(&mut c, t, f, head, &rows);
+        let mut y = widgets::footnote(&mut c, t, f, list.bottom, l.pick(MASS_WHILE_OUT));
+        if let Some(why) = &s.mass.failure {
+            y = widgets::footnote(&mut c, t, f, y, why);
+        }
+        let back = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(MASS_TAKE_BACK)).trail(Trail::None)]);
+        out.extend(hits(&back.rows, &[Action::MassStop]));
+        return Frame { back: false, ..Frame::new(t, c, out, title, top) };
+    }
+
+    let mut y = widgets::paragraph(&mut c, t, f, top, l.pick(MASS_WHAT));
+    let head = widgets::section(&mut c, t, f, y, l.pick(MASS_DISKS));
+    match &s.mass.disks {
+        None => {
+            y = widgets::list(&mut c, t, f, head, &[Row::new(l.pick(MASS_READING)).trail(Trail::None)]).bottom;
+        }
+        Some(Err(why)) => {
+            let list = widgets::list(&mut c, t, f, head, &[Row::new(l.pick(MASS_UNREADABLE)).trail(Trail::None)]);
+            y = widgets::footnote(&mut c, t, f, list.bottom, why);
+        }
+        Some(Ok(disks)) if disks.is_empty() => {
+            y = widgets::list(&mut c, t, f, head, &[Row::new(l.pick(MASS_NONE)).trail(Trail::None)]).bottom;
+        }
+        Some(Ok(disks)) => {
+            let subs: Vec<String> = disks
+                .iter()
+                .map(|d| format!("{} · {}", fmt::bytes(d.size), d.model.as_deref().unwrap_or("")))
+                .collect();
+            let rows: Vec<Row> = disks
+                .iter()
+                .zip(&subs)
+                .enumerate()
+                .map(|(k, (d, sub))| Row::new(&d.name).subtitle(sub).trail(Trail::Check(*s.mass.picked.get(k).unwrap_or(&false))))
+                .collect();
+            let list = widgets::list(&mut c, t, f, head, &rows);
+            out.extend(list.rows.iter().enumerate().map(|(k, &rect)| Hit { rect, action: Action::MassPick(k) }));
+            y = list.bottom;
+        }
+    }
+    y = widgets::footnote(&mut c, t, f, y, l.pick(MASS_TAKE_DOWN));
+    if let Some(why) = &s.mass.failure {
+        y = widgets::footnote(&mut c, t, f, y, why);
+    }
+    let (label, danger) = confirm_label(Confirm::Mass, s);
+    let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
+    out.push(Hit { rect: track, action: Action::Confirm(Confirm::Mass) });
+    Frame::new(t, c, out, title, top)
 }
 
 /// Giving the data partition's files the SELinux labels the installed
