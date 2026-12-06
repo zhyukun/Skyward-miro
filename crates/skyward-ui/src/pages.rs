@@ -115,7 +115,13 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::WlanAdd => wlan_add(cx),
         Screen::Toolbox => toolbox(cx),
         Screen::SkyBrowser => sky_browser(cx),
+        Screen::BrowserMin => crate::proto::browser_min(cx),
+        Screen::BrowserReader => crate::proto::browser_reader(cx),
+        Screen::BrowserTabs => crate::proto::browser_tabs(cx),
         Screen::SkyExplorer => sky_explorer(cx),
+        Screen::FilesTwin => crate::proto::files_twin(cx),
+        Screen::FilesList => crate::proto::files_list(cx),
+        Screen::FilesGrid => crate::proto::files_grid(cx),
         Screen::Partition => partition(cx),
         Screen::PartitionInfo => partition_info(cx),
         Screen::SkySend => sky_send(cx),
@@ -1935,6 +1941,12 @@ const SKY_SEND: Text = own("SkySend 互传", "SkySend 互傳", "SkySend");
 const SKY_DOWNLOAD: Text = own("SkyDownload 下载", "SkyDownload 下載", "SkyDownload");
 const FLASH_MASTER: Text = own("线刷大师", "線刷大師", "Flash master");
 const MASS_STORAGE: Text = own("大容量模式", "大容量模式", "Mass storage");
+const TAKES: Text = own("浏览器与文件管理 · 候选", "瀏覽器與檔案管理 · 候選", "Browser and files · takes");
+const TAKES_HINT: Text = own(
+    "同一个功能照不同程序各排一版，样式都摆好了，功能还没接线。挨个点开看过，留下最顺手的那个，其余几版就连同入口一起删掉。",
+    "同一個功能照不同程式各排一版，樣式都擺好了，功能還沒接線。挨個點開看過，留下最順手的那個，其餘幾版就連同入口一起刪掉。",
+    "One feature, laid out once per program it takes after: the shapes are all here, the functions are not wired yet. Open them one by one, keep the one that works best, and drop the others along with their entries.",
+);
 
 const PLANNED: Text = own("打算做的事", "打算做的事", "What it will do");
 
@@ -1945,9 +1957,11 @@ const NOT_YET: Text = own("入口已经接上，这一页的功能还没开始�
 /// after them, reached from Advanced.
 pub fn toolbox(cx: &Ctx) -> Frame {
     let (t, f, l) = (cx.t, cx.f, cx.state.lang);
-    let mut c = page(cx);
+    let mut c = long_page(cx);
     let top = t.m.content_top;
-    let tools = widgets::list(&mut c, t, f, top, &[
+    let mut out = Vec::new();
+    let mut y = widgets::section_first(&mut c, t, f, top, l.pick(TOOLBOX));
+    let tools = widgets::list(&mut c, t, f, y, &[
         Row::new(l.pick(SKY_BROWSER)).icon(BLUE, Icon::Globe),
         Row::new(l.pick(SKY_EXPLORER)).icon(ORANGE, Icon::Folder),
         Row::new(l.pick(PARTITION_TOOL)).icon(PURPLE, Icon::Layers),
@@ -1956,7 +1970,7 @@ pub fn toolbox(cx: &Ctx) -> Frame {
         Row::new(l.pick(FLASH_MASTER)).icon(RED, Icon::Usb),
         Row::new(l.pick(MASS_STORAGE)).icon(SLATE, Icon::UsbDrive),
     ]);
-    let out = hits(&tools.rows, &[
+    out.extend(hits(&tools.rows, &[
         Action::Open(Screen::SkyBrowser),
         Action::Open(Screen::SkyExplorer),
         Action::Open(Screen::Partition),
@@ -1964,8 +1978,26 @@ pub fn toolbox(cx: &Ctx) -> Frame {
         Action::Open(Screen::SkyDownload),
         Action::Open(Screen::FlashMaster),
         Action::Open(Screen::MassStorage),
+    ]));
+    y = widgets::section(&mut c, t, f, tools.bottom, l.pick(TAKES));
+    let takes = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.pick(crate::proto::BROWSER_MIN)).icon(BLUE, Icon::Globe),
+        Row::new(l.pick(crate::proto::BROWSER_READER)).icon(GREEN, Icon::Globe),
+        Row::new(l.pick(crate::proto::BROWSER_TABS)).icon(PURPLE, Icon::Globe),
+        Row::new(l.pick(crate::proto::FILES_TWIN)).icon(ORANGE, Icon::Folder),
+        Row::new(l.pick(crate::proto::FILES_LIST)).icon(BLUE, Icon::Folder),
+        Row::new(l.pick(crate::proto::FILES_GRID)).icon(SLATE, Icon::Folder),
     ]);
-    Frame::new(t, c, out, l.pick(TOOLBOX), top)
+    out.extend(hits(&takes.rows, &[
+        Action::Open(Screen::BrowserMin),
+        Action::Open(Screen::BrowserReader),
+        Action::Open(Screen::BrowserTabs),
+        Action::Open(Screen::FilesTwin),
+        Action::Open(Screen::FilesList),
+        Action::Open(Screen::FilesGrid),
+    ]));
+    y = widgets::footnote(&mut c, t, f, takes.bottom + t.m.dp(12.0), l.pick(TAKES_HINT));
+    Frame::new(t, fit(c, t, y), out, l.pick(TOOLBOX), top)
 }
 
 /// A tool's page before the tool itself is built: what it will do, and

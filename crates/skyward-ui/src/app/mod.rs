@@ -214,9 +214,22 @@ pub enum Screen {
     /// A browser for the pages the recovery can reach, with its own
     /// downloader: what it is, and where it stands.
     SkyBrowser,
+    /// The browser laid out as Via lays one out, kept only if it is the
+    /// take chosen from the toolbox.
+    BrowserMin,
+    /// The browser laid out as EinkBro lays one out.
+    BrowserReader,
+    /// The browser laid out as Fulguris lays one out.
+    BrowserTabs,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
     SkyExplorer,
+    /// The file manager laid out as MT lays one out.
+    FilesTwin,
+    /// The file manager laid out as Material Files lays one out.
+    FilesList,
+    /// The file manager laid out as a gallery of tiles.
+    FilesGrid,
     /// Every partition the phone's table names, as it was read, and a page
     /// for one of them.
     Partition,
