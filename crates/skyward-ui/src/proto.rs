@@ -240,7 +240,7 @@ pub fn browser_min(cx: &Ctx) -> Frame {
     let right = m.w as f32 - m.margin - four * 4.4;
     let capsule = Rect::new(left, top + m.dp(9.0), right - left, m.dp(36.0));
     address(&mut c, t, f, l, capsule);
-    out.push(Hit { rect: capsule, action: Action::Open(Screen::Search) });
+    out.push(Hit { rect: capsule, action: Action::Open(Screen::BrowserMin) });
     for (k, icon) in [Icon::Restore, Icon::Log, Icon::Layers, Icon::More].into_iter().enumerate() {
         let cx_ = right + four * (k as f32 + 0.5) + m.dp(2.0);
         icons::glyph(&mut c, icon, cx_, top + bar / 2.0, m.dp(21.0), t.pal.text);
@@ -367,7 +367,7 @@ pub fn browser_tabs(cx: &Ctx) -> Frame {
     chevron_right(&mut c, t, m.margin + small * 1.8, row + m.dp(22.0), m.dp(7.0), t.pal.subtitle);
     icons::glyph(&mut c, Icon::Restore, capsule.x + capsule.w + small * 0.5 + m.dp(4.0), row + m.dp(22.0), m.dp(19.0), t.pal.text);
     address(&mut c, t, f, l, capsule);
-    out.push(Hit { rect: capsule, action: Action::Open(Screen::Search) });
+    out.push(Hit { rect: capsule, action: Action::Open(Screen::BrowserMin) });
     icons::glyph(&mut c, Icon::More, capsule.x + capsule.w + small * 1.6 + m.dp(4.0), row + m.dp(22.0), m.dp(19.0), t.pal.text);
     let list_top = widgets::section_first(&mut c, t, f, row + m.dp(54.0), l.pick(BOOKMARKS));
     let found = items(cx, 6);

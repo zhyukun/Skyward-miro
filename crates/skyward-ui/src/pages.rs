@@ -2004,6 +2004,10 @@ const TAKES_HINT: Text = own(
 
 const PLANNED: Text = own("打算做的事", "打算做的事", "What it will do");
 
+const EDIT_ADDRESS: Text = own("改地址", "改網址", "Change the address");
+
+const BROWSE_PLACE: Text = own("输入网址，如 example.com", "輸入網址，如 example.com", "Type an address, e.g. example.com");
+
 const NOT_YET: Text = own("入口已经接上，这一页的功能还没开始做。等做好之后，从这一页就能直接用。", "入口已經接上，這一頁的功能還沒開始做。等做好之後，從這一頁就能直接用。", "The entry is wired up; the feature behind it is not built yet. Once it is, this page opens straight into it.");
 
 /// The tools this port adds on top of the recovery, each opening a page of
@@ -2025,7 +2029,7 @@ pub fn toolbox(cx: &Ctx) -> Frame {
         Row::new(l.pick(MASS_STORAGE)).icon(SLATE, Icon::UsbDrive),
     ]);
     out.extend(hits(&tools.rows, &[
-        Action::Open(Screen::SkyBrowser),
+        Action::Open(Screen::BrowserMin),
         Action::Open(Screen::SkyExplorer),
         Action::Open(Screen::Partition),
         Action::Open(Screen::SkySend),
@@ -2086,6 +2090,11 @@ pub fn browser_min(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let y = widgets::section_first(&mut c, t, f, top, l.pick(BROWSE_ADDRESS));
     let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.browser.url);
+    if s.browser.url.is_empty() {
+        // An empty card alone reads as a broken box; the address it wants is
+        // written in it, where the cursor sits.
+        c.text_vc(&f.heading, l.pick(BROWSE_PLACE), m.margin + m.inner + m.dp(2.0), y + m.dp(28.0), m.row_title_px, t.pal.subtitle, None);
+    }
     let open = widgets::list(&mut c, t, f, below + m.card_gap, &[Row::new(l.pick(BROWSE_OPEN))]);
     out.extend(hits(&open.rows, &[Action::BrowseStart]));
     // What came back, as much as the screen the keyboard leaves holds.
@@ -2126,13 +2135,16 @@ pub fn browser_reader(cx: &Ctx) -> Frame {
     let top = m.content_top;
     let mut c = long_page(cx);
     let mut out = Vec::new();
-    let mut y = {
+    let y = {
         let shown = match &s.browser.url {
             url if url.is_empty() => l.pick(BROWSE_HINT).to_string(),
             url => url.clone(),
         };
         widgets::info_card(&mut c, t, f, top, &[(l.pick(BROWSE_ADDRESS), shown)])
     };
+    let change = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(EDIT_ADDRESS))]);
+    out.push(Hit { rect: change.rows[0], action: Action::Open(Screen::BrowserMin) });
+    let mut y = change.bottom;
     y = browser_page(&mut c, cx, y + m.dp(6.0), &mut out);
     let c = fit(c, t, y);
     Frame::new(t, c, out, title, top)
@@ -2144,10 +2156,13 @@ pub fn browser_tabs(cx: &Ctx) -> Frame {
     let m = &t.m;
     let title = l.pick(crate::proto::BROWSER_TABS);
     let top = m.content_top;
-    let mut c = long_page_rows(cx, s.browser.history.len().max(1));
+    let mut c = long_page_rows(cx, s.browser.history.len() + 1);
     let mut out = Vec::new();
+    let change = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(EDIT_ADDRESS))]);
+    out.push(Hit { rect: change.rows[0], action: Action::Open(Screen::BrowserMin) });
+    let list_top = change.bottom + m.dp(8.0);
     let y = match s.browser.history.is_empty() {
-        true => widgets::footnote(&mut c, t, f, top + m.dp(10.0), l.pick(BROWSE_TABS_EMPTY)),
+        true => widgets::footnote(&mut c, t, f, list_top + m.dp(2.0), l.pick(BROWSE_TABS_EMPTY)),
         false => {
             let rows: Vec<Row> = s
                 .browser
@@ -2156,7 +2171,7 @@ pub fn browser_tabs(cx: &Ctx) -> Frame {
                 .rev()
                 .map(|url| Row::new(url.as_str()).icon(BLUE, Icon::Globe))
                 .collect();
-            let list = widgets::list(&mut c, t, f, top, &rows);
+            let list = widgets::list(&mut c, t, f, list_top, &rows);
             for (k, _) in s.browser.history.iter().rev().enumerate() {
                 out.push(Hit { rect: list.rows[k], action: Action::BrowsePage(k) });
             }

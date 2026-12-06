@@ -826,6 +826,11 @@ impl App {
                         return self.act(Action::Open(first.screen), now);
                     }
                 }
+                // The address typed on a browser page opens: the one page
+                // types it, the other two show what it opened.
+                Screen::BrowserMin | Screen::BrowserReader | Screen::BrowserTabs => {
+                    return self.act(Action::BrowseStart, now);
+                }
                 Screen::Decrypt if self.state.code.is_empty() => self.say(l.pick(texts::toast::ENTER_LOCK), now),
                 Screen::Decrypt => {
                     let code = std::mem::take(&mut self.state.code);
