@@ -966,6 +966,14 @@ impl App {
                         self.back(now);
                         return self.act(Action::Open(Screen::BrowserSniff), now);
                     }
+                    Some(MenuAct::Look) => {
+                        self.back(now);
+                        return self.act(Action::Open(Screen::BrowserLook), now);
+                    }
+                    Some(MenuAct::About) => {
+                        self.back(now);
+                        return self.act(Action::Open(Screen::BrowserSet(4)), now);
+                    }
                     Some(MenuAct::Bookmark) => return self.act(Action::BookmarkAdd, now),
                     Some(MenuAct::Copy) => return self.act(Action::ClipCopy, now),
                     Some(MenuAct::Reload) => return self.act(Action::BrowseStart, now),

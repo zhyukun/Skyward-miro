@@ -17,6 +17,10 @@ pub enum MenuAct {
     Identity,
     /// The page that offers the files a page names.
     Sniff,
+    /// The page whose sliders shape the address bar.
+    Look,
+    /// The group of the settings that says what this build is.
+    About,
     /// Turn the night colours on, or off.
     Night,
     /// Show one of the three lists: the bookmarks, the history, the
@@ -91,7 +95,7 @@ pub const MENU: [[MenuItem; MENU_COLS]; MENU_PAGES * MENU_ROWS] = [
     [
         MenuItem { name: own("源码", "原始碼", "Source"), act: MenuAct::Soon },
         MenuItem { name: own("夜间配色", "夜間配色", "Night colours"), act: MenuAct::Soon },
-        MenuItem { name: own("定制外观", "自訂外觀", "Customise"), act: MenuAct::Soon },
+        MenuItem { name: own("定制外观", "自訂外觀", "Customise"), act: MenuAct::Look },
         MenuItem { name: own("定制菜单", "自訂選單", "Custom menu"), act: MenuAct::Soon },
         MenuItem { name: own("脚本", "腳本", "Scripts"), act: MenuAct::Soon },
     ],
@@ -100,7 +104,7 @@ pub const MENU: [[MenuItem; MENU_COLS]; MENU_PAGES * MENU_ROWS] = [
         MenuItem { name: own("打印", "列印", "Print"), act: MenuAct::Soon },
         MenuItem { name: own("嗅探", "嗅探", "Sniff"), act: MenuAct::Sniff },
         MenuItem { name: own("下载列表", "下載清單", "Download list"), act: MenuAct::Downloads },
-        MenuItem { name: own("关于", "關於", "About"), act: MenuAct::Soon },
+        MenuItem { name: own("关于", "關於", "About"), act: MenuAct::About },
     ],
 ];
 
@@ -136,16 +140,28 @@ mod tests {
         // The toolbox, the first page's last cell.
         tap(&mut app, &f, &i, Action::MenuDo(9));
         assert_eq!(app.screen(), Screen::Toolbox);
+        // The sliders, the third page's third cell, and the about group a
+        // page further on.
+        let mut app = App::new(Screen::BrowserMenu, W, H, PPD);
+        app.state.menu_page = 2;
+        app.refresh();
+        tap(&mut app, &f, &i, Action::MenuDo(22));
+        assert_eq!(app.screen(), Screen::BrowserLook);
+        let mut app = App::new(Screen::BrowserMenu, W, H, PPD);
+        app.state.menu_page = 2;
+        app.refresh();
+        tap(&mut app, &f, &i, Action::MenuDo(29));
+        assert_eq!(app.screen(), Screen::BrowserSet(4));
     }
 
     #[test]
     fn a_cell_with_nothing_behind_it_says_so() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::BrowserMenu, W, H, PPD);
-        // Find in page, the third page's third cell.
+        // Source, the third page's first cell.
         app.state.menu_page = 2;
         app.refresh();
-        tap(&mut app, &f, &i, Action::MenuDo(22));
+        tap(&mut app, &f, &i, Action::MenuDo(20));
         assert_eq!(app.screen(), Screen::BrowserMenu, "the menu stays open");
         assert_eq!(toast(&app), Some(app.state.lang.pick(BROWSE_SOON)));
     }
