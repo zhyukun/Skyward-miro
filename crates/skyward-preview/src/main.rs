@@ -129,6 +129,25 @@ type MountShot<'a> = (&'a str, bool, &'a DeviceInfo, Option<MountFailure>, &'a [
 /// File name, page, dark theme, and what to set before the page is drawn.
 type PageShot<'a> = (&'a str, Screen, bool, &'a dyn Fn(&mut App));
 
+/// A page as the reader shows one, for the previews that need one read.
+fn read_page() -> skyward_net::browse::Page {
+    use skyward_net::browse::{Link, Page};
+    Page {
+        url: "https://bbs.gfan.com/forum-2-1.html".into(),
+        title: "机锋论坛 · 小米 Redmi K80 Pro".into(),
+        text: vec![
+            "Redmi K80 Pro 的 recovery 与内核折腾帖，按时间倒序。".into(),
+            "本帖最后由 zhyukun 于 2026-12-06 00:31 编辑".into(),
+            "今天的进度：三页地址栏统一、菜单抽屉、三段列表、设置两层、外观五条滑块。".into(),
+        ],
+        links: vec![
+            Link { name: "Skyward 的源码".into(), url: "https://github.com/zhyukun/Skyward-Miro".into() },
+            Link { name: "Redmi K80 Pro 分区表".into(), url: "https://bbs.gfan.com/thread-9291-1-1.html".into() },
+            Link { name: "下一次刷机要用的镜像".into(), url: "https://bbs.gfan.com/thread-9302-1-1.html".into() },
+        ],
+    }
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let out = PathBuf::from(args.get(1).map(String::as_str).unwrap_or("preview-out"));
@@ -439,7 +458,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 210] = [
+    let pages: [PageShot; 212] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1097,6 +1116,13 @@ fn main() -> Result<()> {
             app.state.look.round = 0.0;
             app.state.look.wide = 0.1;
             app.state.look.face = 1.0;
+        }),
+        ("244-take-browser-link-sheet-light", Screen::BrowserReader, false, &|app| {
+            app.browsed("https://bbs.gfan.com/forum-2-1.html".into(), Ok(read_page()));
+            app.state.link_menu = Some(1);
+        }),
+        ("245-take-browser-info-light", Screen::BrowserInfo, false, &|app| {
+            app.browsed("https://bbs.gfan.com/forum-2-1.html".into(), Ok(read_page()));
         }),
         ("240-take-browser-set-about-light", Screen::BrowserSet(4), false, &|_| {}),
         ("242-take-browser-set-engine-light", Screen::BrowserSet(0), false, &|app| {

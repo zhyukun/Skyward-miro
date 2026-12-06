@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::app::own;
-use skyward_net::browse::{address, Page};
+use skyward_net::browse::{address, Link, Page};
 
 /// What the browser pages share: where the bar points, what came back, and
 /// what was shown before.
@@ -72,6 +72,11 @@ impl Browser {
     }
 
     /// Keep the address the bar shows, once: whether it was kept now.
+    /// The link at `k` of the page read, if the page holds that many.
+    pub fn link(&self, k: usize) -> Option<&Link> {
+        self.here().and_then(|page| page.links.get(k))
+    }
+
     pub fn bookmark(&mut self) -> bool {
         let url = self.url.trim().to_string();
         if url.is_empty() || self.bookmarks.iter().any(|kept| *kept == url) {
@@ -234,6 +239,49 @@ mod tests {
         app.open(Screen::FileInfo);
         assert_eq!(tap(&mut app, &f, &i, Action::ClipCopy), vec![Effect::ClipWrite("/sdcard/note.txt".into())]);
         assert_eq!(app.state.clipboard, "/sdcard/note.txt");
+    }
+
+    #[test]
+    fn a_link_held_long_offers_what_can_be_done_with_it() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(page()));
+        app.refresh();
+        let (x, y) = spot(&mut app, &f, &i, Action::BrowseLink(0));
+        app.touch(Touch::Down(x, y), &f, 0);
+        assert_eq!(app.state.link_menu, None, "a finger down alone raises nothing");
+        assert!(app.tick(LONG_PRESS_MS - 1).is_empty(), "not yet");
+        assert_eq!(app.tick(LONG_PRESS_MS), vec![Effect::Haptic], "held long enough, the sheet rises with a tap of the motor");
+        assert_eq!(app.state.link_menu, Some(0));
+        app.touch(Touch::Up, &f, LONG_PRESS_MS);
+        assert_eq!(app.state.link_menu, Some(0), "and letting go leaves it up");
+        let frame = app.frame(&f, &i);
+        assert!(frame.dock.is_some(), "the sheet is on the bottom edge");
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::LinkCopyUrl),
+            vec![Effect::ClipWrite("http://example.com/more".into())],
+            "the address of the link kept to paste"
+        );
+        assert_eq!(app.state.clipboard, "http://example.com/more");
+        assert_eq!(app.state.link_menu, None, "and the sheet put away");
+    }
+
+    #[test]
+    fn the_sheet_tells_the_page_and_goes_away_on_its_own() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(page()));
+        app.state.link_menu = Some(0);
+        app.refresh();
+        tap(&mut app, &f, &i, Action::LinkInfo);
+        assert_eq!(app.screen(), Screen::BrowserInfo, "the page is told of");
+        assert_eq!(app.state.link_menu, None, "and the sheet put away");
+        assert_eq!(app.state.browser.link(0).map(|link| link.name.as_str()), Some("More"));
+        app.open(Screen::BrowserReader);
+        app.state.link_menu = Some(0);
+        app.refresh();
+        tap(&mut app, &f, &i, Action::LinkMenuClose);
+        assert_eq!(app.state.link_menu, None, "a tap above it puts it away");
     }
 
     #[test]

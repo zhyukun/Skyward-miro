@@ -88,6 +88,8 @@ pub struct State {
     pub engine: usize,
     /// The look page's five shares of their spans.
     pub look: Look,
+    /// The link held long, whose sheet is up: a place in the page's links.
+    pub link_menu: Option<usize>,
     /// The language was chosen on the language page, now or at an earlier
     /// start, where otherwise it is the one the system names.
     pub language_chosen: bool,
@@ -332,6 +334,7 @@ impl Default for State {
             set_choice: None,
             engine: 0,
             look: Look::new(),
+            link_menu: None,
             lang: Lang::Hans,
             language_chosen: false,
             dark: false,

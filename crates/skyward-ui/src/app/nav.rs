@@ -24,6 +24,7 @@ impl App {
     /// made before the slide's first frame keep the page that showed; a
     /// page rendered anew since it last showed gives way at once.
     pub(super) fn leave(&mut self, back: bool) {
+        self.state.link_menu = None;
         if let Some(turn) = self.turn.as_mut().filter(|t| t.spring.is_none()) {
             turn.back = back;
             return;
@@ -80,6 +81,11 @@ impl App {
     /// and in a place, until it reaches the place's top.
     pub(super) fn back(&mut self, now: u64) -> Vec<Effect> {
         let (l, mut fx) = (self.state.lang, Vec::new());
+        // A link's sheet is the first thing going back puts away.
+        if self.state.link_menu.take().is_some() {
+            self.refresh();
+            return fx;
+        }
         if self.stack.len() <= 1 {
             return fx;
         }

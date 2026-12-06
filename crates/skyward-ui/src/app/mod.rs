@@ -240,6 +240,8 @@ pub enum Screen {
     BrowserSet(usize),
     /// The bar as the look page draws it: five sliders, and a preview.
     BrowserLook,
+    /// What the page read is made of: its address, title, words and links.
+    BrowserInfo,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
     SkyExplorer,
@@ -563,6 +565,13 @@ pub enum Action {
     SetPick(usize),
     /// Something the page offers that is not there yet.
     Soon,
+    /// A link held long: its address copied, its words copied, the page
+    /// told of, or the link shared to this computer.
+    LinkCopyUrl,
+    LinkCopyText,
+    LinkInfo,
+    LinkShare,
+    LinkMenuClose,
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),
@@ -1547,7 +1556,7 @@ impl App {
         let darkens = self.row_press.map(|p| p.rise).filter(|&rise| rise > now);
         let easing = self.bright.moving(now).then_some(now + BACKLIGHT_STEP_MS);
         let held = match self.drag {
-            Drag::Press { action: Some(Action::OpenEntry(_)), at, .. } => Some(at + LONG_PRESS_MS),
+            Drag::Press { action: Some(Action::OpenEntry(_) | Action::BrowseLink(_)), at, .. } => Some(at + LONG_PRESS_MS),
             _ => None,
         };
         let repeat = match self.button {
@@ -1597,6 +1606,16 @@ impl App {
         {
             self.drag = Drag::Held;
             fx.extend(self.held_entry(i));
+        }
+        // A link held long enough raises its sheet instead of opening, with
+        // the same tap of the motor.
+        if let Drag::Press { action: Some(Action::BrowseLink(i)), at, .. } = self.drag
+            && now >= at + LONG_PRESS_MS
+        {
+            self.drag = Drag::Held;
+            self.state.link_menu = Some(i);
+            self.refresh();
+            fx.push(Effect::Haptic);
         }
         if let Some((key, Press::Power { spot: Spot { stop: Stop::Hit(Action::OpenEntry(i)), .. }, at })) = self.button
             && now >= at + LONG_PRESS_MS

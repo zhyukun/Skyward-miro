@@ -830,6 +830,37 @@ impl App {
                 self.say(l.pick(BROWSE_HISTORY_CLEARED), now);
                 return Vec::new();
             }
+            // A link held long: its address or its words copied, the page
+            // told of, or the link offered to this computer yet to come.
+            Action::LinkCopyUrl | Action::LinkCopyText => {
+                let Some(k) = self.state.link_menu else { return Vec::new() };
+                let Some(link) = self.state.browser.link(k) else { return Vec::new() };
+                let text = match action {
+                    Action::LinkCopyUrl => link.url.clone(),
+                    _ => link.name.clone(),
+                };
+                self.state.clipboard = text.clone();
+                self.state.link_menu = None;
+                self.refresh();
+                self.say(l.pick(texts::toast::COPIED), now);
+                return vec![Effect::ClipWrite(text)];
+            }
+            Action::LinkInfo => {
+                self.state.link_menu = None;
+                return self.act(Action::Open(Screen::BrowserInfo), now);
+            }
+            Action::LinkShare => {
+                self.state.link_menu = None;
+                self.refresh();
+                self.say(l.pick(BROWSE_SOON), now);
+                return Vec::new();
+            }
+            Action::LinkMenuClose => {
+                if self.state.link_menu.take().is_some() {
+                    self.refresh();
+                }
+                return Vec::new();
+            }
             Action::Soon => {
                 self.say(l.pick(BROWSE_SOON), now);
                 return Vec::new();

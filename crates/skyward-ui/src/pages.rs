@@ -127,6 +127,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserSettings => browser_settings(cx),
         Screen::BrowserSet(g) => browser_set(cx, g),
         Screen::BrowserLook => browser_look(cx),
+        Screen::BrowserInfo => browser_info(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2283,14 +2284,110 @@ pub fn browser_reader(cx: &Ctx) -> Frame {
     let mut c = long_page(cx);
     let mut out = Vec::new();
     let (top, _) = browse_bar(&mut c, t, f, l, s, &mut out);
-    let y = browser_page(&mut c, cx, top + m.dp(4.0), &mut out);
+    // Under a held link's sheet the page is drawn as it stands but takes no
+    // touch of its own: a finger anywhere above the sheet puts it away.
+    let mut quiet = Vec::new();
+    let y = browser_page(&mut c, cx, top + m.dp(4.0), match s.link_menu {
+        Some(_) => &mut quiet,
+        None => &mut out,
+    });
     let c = fit(c, t, y + m.dp(BROWSE_DOCK_DP));
     let mut frame = Frame::new(t, c, out, title, top);
     frame.back = false;
     frame.header = false;
-    let (canvas, hits) = browse_dock(t, f, s, Screen::BrowserReader);
+    let (canvas, hits) = match s.link_menu {
+        Some(k) => link_sheet(t, f, l, s, k),
+        None => browse_dock(t, f, s, Screen::BrowserReader),
+    };
+    let sheet_top = m.h as f32 - canvas.h as f32;
+    if s.link_menu.is_some() {
+        frame.hits.push(Hit { rect: Rect::new(0.0, 0.0, m.w as f32, sheet_top), action: Action::LinkMenuClose });
+    }
     frame.dock = Some(Dock { canvas, hits });
     frame
+}
+
+/// The sheet a link held long raises: its address and words copied, the page
+/// told of, the link offered to this computer, and a row to put it away.
+fn link_sheet(t: &Theme, f: &Fonts, l: Lang, s: &State, k: usize) -> (Canvas, Vec<Hit>) {
+    let m = &t.m;
+    let link = s.browser.link(k);
+    let name = link.map(|link| link.name.clone()).unwrap_or_default();
+    let url = link.map(|link| link.url.clone()).unwrap_or_default();
+    let rows = [
+        (l.pick(own("复制链接", "複製連結", "Copy the address")), Action::LinkCopyUrl),
+        (l.pick(own("复制链接文本", "複製連結文字", "Copy its words")), Action::LinkCopyText),
+        (l.pick(own("页面信息", "頁面資訊", "Page info")), Action::LinkInfo),
+        (l.pick(own("分享到这台电脑", "分享到這台電腦", "Share to this computer")), Action::LinkShare),
+    ];
+    // As tall as a line saying what was held, the four things to do with
+    // it, and the row that puts it away.
+    let head = m.dp(62.0);
+    let row_h = m.row_h;
+    let put = m.dp(52.0);
+    let tail = m.dp(22.0);
+    let h = (head + row_h * rows.len() as f32 + put + tail).ceil() as u32;
+    let mut c = Canvas::new(m.w, h);
+    c.clear(t.pal.card);
+    c.fill_rect(0.0, 0.0, m.w as f32, 1.0, t.pal.track);
+    // What was held, cut where the sheet cannot hold it.
+    let px = m.dp(15.0);
+    c.text_vc(&f.heading, &name, m.margin, m.dp(24.0), px, t.pal.text, Some(m.w as f32 - m.margin * 2.0));
+    c.text_vc(&f.body, &url, m.margin, m.dp(43.0), m.dp(12.0), t.pal.subtitle, Some(m.w as f32 - m.margin * 2.0));
+    let mut hits = Vec::new();
+    let mut y = head;
+    for (name, action) in rows {
+        c.text_vc(&f.body, name, m.margin, y + row_h / 2.0, m.dp(15.5), t.pal.text, None);
+        c.line(m.margin, y + row_h, m.w as f32 - m.margin, y + row_h, 1.0, t.pal.track);
+        hits.push(Hit { rect: Rect::new(0.0, y, m.w as f32, row_h), action });
+        y += row_h;
+    }
+    // The row that puts it away, in the softer colour the stock one uses.
+    c.line(m.margin, y, m.w as f32 - m.margin, y, 1.0, t.pal.track);
+    c.text_center(&f.heading, l.pick(own("取消", "取消", "Cancel")), m.w as f32 / 2.0, y + put / 2.0, m.dp(16.0), t.pal.subtitle);
+    hits.push(Hit { rect: Rect::new(0.0, y, m.w as f32, put), action: Action::LinkMenuClose });
+    (c, hits)
+}
+
+/// What the page read is made of: its address, its title, how many lines and
+/// links came back, and how many letters they hold.
+pub fn browser_info(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::BROWSER_INFO);
+    let mut c = page(cx);
+    let top = m.content_top;
+    let b = &s.browser;
+    let none = l.pick(own("无", "無", "None"));
+    let lines = b.here().map(|page| page.text.len()).unwrap_or(0).to_string();
+    let letters: usize = b.here().map(|page| page.text.iter().map(|line| line.chars().count()).sum()).unwrap_or(0);
+    let letters = letters.to_string();
+    let links = b.here().map(|page| page.links.len()).unwrap_or(0).to_string();
+    let kept = match b.bookmarks.iter().any(|kept| kept == &b.url) {
+        true => l.pick(own("已收进书签", "已收進書籤", "Kept as a bookmark")),
+        false => l.pick(own("还没收进书签", "還沒收進書籤", "Not kept as a bookmark")),
+    };
+    let rows = vec![
+        Row::new(l.pick(own("地址", "位址", "Address"))).subtitle(b.url.as_str()),
+        Row::new(l.pick(own("标题", "標題", "Title"))).subtitle(b.here().map(|page| page.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(none)),
+        Row::new(l.pick(own("段落", "段落", "Lines"))).trail(Trail::Text(&lines)),
+        Row::new(l.pick(own("字数", "字數", "Letters"))).trail(Trail::Text(&letters)),
+        Row::new(l.pick(own("链接", "連結", "Links"))).trail(Trail::Text(&links)),
+        Row::new(l.pick(own("书签", "書籤", "Bookmark"))).trail(Trail::Text(kept)),
+    ];
+    let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
+    let y = widgets::footnote(
+        &mut c,
+        t,
+        f,
+        list.bottom + m.dp(10.0),
+        l.pick(own(
+            "这些都是读回来的页面本身的事实，不改动它。",
+            "這些都是讀回來的頁面本身的事實，不改動它。",
+            "What the page came back as, with nothing changed.",
+        )),
+    );
+    Frame { ..Frame::new(t, fit(c, t, y), vec![], title, top) }
 }
 
 /// The pages opened before, newest first: one opens again where it was
