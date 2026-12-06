@@ -14,6 +14,9 @@ use std::sync::Mutex;
 /// Version of this build, shown on the About page.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The build this one is: the stock branch it was cut from.
+pub const BUILD: &str = "miro";
+
 const CPU: &str = "/sys/devices/system/cpu";
 const POWER_SUPPLY: &str = "/sys/class/power_supply";
 const SYS_BLOCK: &str = "/sys/class/block";

@@ -243,6 +243,8 @@ pub enum Screen {
     /// What the page read is made of: its address, title, words and links.
     BrowserInfo,
     BrowserClear,
+    BrowserTerms,
+    BrowserPrivacy,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
     SkyExplorer,

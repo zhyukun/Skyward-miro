@@ -237,6 +237,51 @@ pub const BROWSE_OPEN_READER: Text = own("在阅读页看全文和链接", "在�
 pub const BROWSE_PRIVATE: Text = own("隐身", "隱身", "Private");
 pub const BROWSE_PRIVATE_ON: Text = own("隐身已开，读过的页不再记进历史", "隱身已開，讀過的頁不再記進歷史", "Private is on: the pages read are not kept");
 pub const BROWSE_PRIVATE_OFF: Text = own("隐身已关", "隱身已關", "Private is off");
+/// What the browser is taken as, in the words this build keeps to.
+pub const BROWSE_TERMS: Text = own("使用协议", "使用條款", "Terms");
+pub const BROWSE_TERMS_PARA: [Text; 3] = [
+    own(
+        "Skyward 里的浏览器是恢复模式下的一件工具：它把网页的文字和链接读回来给你看，网页里的脚本不跑。它不替你登录，也不替你提交表单。",
+        "Skyward 裡的瀏覽器是恢復模式下的一件工具：它把網頁的文字和連結讀回來給你看，網頁裡的腳本不跑。它不替你登入，也不替你送出表單。",
+        "The browser in Skyward is a tool of the recovery: it reads a page's words and links back for you, and runs none of its scripts. It signs nothing in for you and submits no form."
+    ),
+    own(
+        "读什么由你定。读回来的内容仍归原网站，Skyward 不替你转存、转发或再发布，保存下来的那一份只放在这台设备的 Download 里。",
+        "讀什麼由你定。讀回來的內容仍歸原網站，Skyward 不替你轉存、轉發或再發布，儲存下來的那一份只放在這台裝置的 Download 裡。",
+        "What is read is up to you. What comes back still belongs to the site it came from: Skyward keeps no copy for anyone else, and the one saved stays in this device's Download."
+    ),
+    own(
+        "这一页没有账号，也没有云端。关掉恢复模式，书签、历史、外观这些记在内存里的东西就没了；要留下，得等它们写到 /metadata/skyward 的那一天。",
+        "這一頁沒有帳號，也沒有雲端。關掉恢復模式，書籤、歷史、外觀這些記在記憶體裡的東西就沒了；要留下，得等它們寫到 /metadata/skyward 的那一天。",
+        "There is no account here and no cloud. Leaving the recovery takes the bookmarks, the history and the look with it, since they live in memory until the day they are written to /metadata/skyward."
+    ),
+];
+
+/// What the browser does with what it is told.
+pub const BROWSE_PRIVACY: Text = own("隐私政策", "隱私政策", "Privacy policy");
+pub const BROWSE_PRIVACY_PARA: [Text; 4] = [
+    own(
+        "除了你让它打开的那一页，浏览器不发别的请求：没有统计，没有广告，也没有崩溃上报。",
+        "除了你讓它打開的那一頁，瀏覽器不送別的請求：沒有統計，沒有廣告，也沒有當機回報。",
+        "Past the page it is told to open, the browser sends nothing: no telemetry, no ads, no crash reports."
+    ),
+    own(
+        "书签、历史、下载记录和剪贴板都只在这台设备上：内存里，和 /metadata/skyward 的两个文本文件。",
+        "書籤、歷史、下載記錄和剪貼簿都只在這一台裝置上：記憶體裡，和 /metadata/skyward 的兩個文字檔。",
+        "Bookmarks, history, the download list and the clipboard stay on this device: in memory, and in the two text files under /metadata/skyward."
+    ),
+    own(
+        "隐身打开时，读过的页不进历史，地址栏前面挂一个“隐身”的标记，关掉就照旧。清除数据页能把上面这些一次清掉，下载记录只清表，已经落进 Download 的文件不动。",
+        "隱身打開時，讀過的頁不進歷史，網址列前面掛一個「隱身」的標記，關掉就照舊。清除資料頁能把上面這些一次清掉，下載記錄只清表，已經落進 Download 的檔案不動。",
+        "With 隐身 on, a page read is kept out of the history and the address bar wears a small tag; off again, it is kept as before. The clear-data page empties all of that at once, though the download list is only a list: the files already in Download stay."
+    ),
+    own(
+        "网站能看到的只有你的 IP 和浏览器标识，也就是它自己记下的那一次访问。",
+        "網站能看到的只有你的 IP 和瀏覽器識別，也就是它自己記下的那一次造訪。",
+        "What a site sees is your address and the browser's identity, which is the visit it writes down and nothing more."
+    ),
+];
+
 /// The page that clears what the browser kept.
 pub const BROWSE_CLEAR: Text = own("清除数据", "清除資料", "Clear data");
 pub const BROWSE_CLEAR_BOOKMARKS: Text = own("书签", "書籤", "Bookmarks");
@@ -411,6 +456,16 @@ mod tests {
         tap(&mut app, &f, &i, Action::ClearDo);
         assert_eq!(app.screen(), Screen::BrowserClear, "the page stays");
         assert_eq!(toast(&app), Some("一项都没选"));
+    }
+
+    #[test]
+    fn the_about_group_opens_the_three_pages_it_names() {
+        let (f, i) = (fonts(), info());
+        for (k, screen) in [(1, Screen::BrowserTerms), (2, Screen::BrowserPrivacy), (3, Screen::License)] {
+            let mut app = App::new(Screen::BrowserSet(4), W, H, PPD);
+            tap(&mut app, &f, &i, Action::SetRow(k));
+            assert_eq!(app.screen(), screen, "row {k} opens its page");
+        }
     }
 
     #[test]

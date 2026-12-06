@@ -909,6 +909,9 @@ impl App {
                     (0, 0) => self.act(Action::SetChoice(k), now),
                     (0, 2) => self.act(Action::Open(Screen::SkyDownload), now),
                     (1, 0) => self.act(Action::Open(Screen::BrowserLook), now),
+                    (4, 1) => self.act(Action::Open(Screen::BrowserTerms), now),
+                    (4, 2) => self.act(Action::Open(Screen::BrowserPrivacy), now),
+                    (4, 3) => self.act(Action::Open(Screen::License), now),
                     _ => self.act(Action::Soon, now),
                 };
             }

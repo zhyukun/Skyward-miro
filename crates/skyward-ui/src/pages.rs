@@ -4,6 +4,7 @@ use crate::app::{
     BROWSE_CLEAR_HISTORY, BROWSE_CLEAR_NOTE, BROWSE_DOWNLOADS, BROWSE_DOWNLOADS_EMPTY,
     BROWSE_PRIVATE, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
     BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
+    BROWSE_PRIVACY, BROWSE_PRIVACY_PARA, BROWSE_TERMS, BROWSE_TERMS_PARA,
     BROWSE_MENU, BROWSE_TABS_EMPTY, ENGINES, BROWSE_TO_DOWNLOADS, MENU, MENU_COLS, MENU_PAGES, MENU_ROWS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
@@ -28,7 +29,7 @@ use crate::texts;
 use crate::theme::Theme;
 use crate::icons::{self, Icon};
 use crate::widgets::{self, Caption, Detail, Fact, Outline, Row, Spec, SystemCard, SystemMark, Tone, Trail};
-use skyward_info::{DeviceInfo, VERSION};
+use skyward_info::{DeviceInfo, BUILD, VERSION};
 use skyward_install::{Outcome, Place as FlashPlace, Reflash, Refusal, Stage};
 use skyward_net::download::Progress;
 use skyward_net::supplicant::Security;
@@ -131,6 +132,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserLook => browser_look(cx),
         Screen::BrowserInfo => browser_info(cx),
         Screen::BrowserClear => browser_clear(cx),
+        Screen::BrowserTerms => browser_terms(cx),
+        Screen::BrowserPrivacy => browser_privacy(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2550,6 +2553,34 @@ fn browse_segments(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, names: &[&str],
     rects
 }
 
+/// What the browser is taken as, in the words it keeps to: short, and
+/// true of this build rather than copied from the stock browser.
+pub fn browser_terms(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(BROWSE_TERMS);
+    let mut c = long_page(cx);
+    let mut y = widgets::section_first(&mut c, t, f, m.content_top, l.pick(BROWSE_TERMS));
+    for para in BROWSE_TERMS_PARA {
+        y = widgets::paragraph(&mut c, t, f, y, l.pick(para));
+    }
+    Frame::new(t, fit(c, t, y), Vec::new(), title, m.content_top)
+}
+
+/// What the browser does with what it is told: nothing leaves the device
+/// but the pages asked for.
+pub fn browser_privacy(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(BROWSE_PRIVACY);
+    let mut c = long_page(cx);
+    let mut y = widgets::section_first(&mut c, t, f, m.content_top, l.pick(BROWSE_PRIVACY));
+    for para in BROWSE_PRIVACY_PARA {
+        y = widgets::paragraph(&mut c, t, f, y, l.pick(para));
+    }
+    Frame::new(t, fit(c, t, y), Vec::new(), title, m.content_top)
+}
+
 /// What the browser kept, ticked where clearing it is wanted, and the one
 /// button that clears it.
 pub fn browser_clear(cx: &Ctx) -> Frame {
@@ -2618,6 +2649,7 @@ pub fn browser_set(cx: &Ctx, group: usize) -> Frame {
     let yes = l.pick(own("开", "開", "On"));
     let no = l.pick(own("关", "關", "Off"));
     let none = l.pick(own("无", "無", "None"));
+    let build = format!("{BUILD} · {VERSION}");
     let (rows, acts, note) = match group {
         1 => (
             vec![
@@ -2660,7 +2692,7 @@ pub fn browser_set(cx: &Ctx, group: usize) -> Frame {
                 Row::new(l.pick(own("使用协议", "使用條款", "Terms"))).trail(Trail::Arrow),
                 Row::new(l.pick(own("隐私政策", "隱私政策", "Privacy policy"))).trail(Trail::Arrow),
                 Row::new(l.pick(own("开源许可", "開源授權", "Licences"))).trail(Trail::Arrow),
-                Row::new(l.pick(own("构建名称", "建置名稱", "Build name"))).trail(Trail::Value(VERSION)),
+                Row::new(l.pick(own("构建名称", "建置名稱", "Build name"))).trail(Trail::Value(build.as_str())),
             ],
             vec![Action::SetRow(0), Action::SetRow(1), Action::SetRow(2), Action::SetRow(3), Action::SetRow(4)],
             Some(own(
@@ -2879,7 +2911,7 @@ pub fn sky_explorer(cx: &Ctx) -> Frame {
     tool_page(
         cx,
         SKY_EXPLORER,
-        own("像文件管理器那样看文件：进文件夹、复制、移动、改名、删除，删掉的先进回收站；文本能改，图片能看，压缩包能解，映像能看十六进制；插上的 U 盘、网盘、以及这一页开的 HTTP/FTP 服务都在同一处。", "像檔案管理員那樣看檔案：進資料夾、複製、移動、改名、刪除，刪掉的先進資源回收桶；文字能改，圖片能看，壓縮檔能解，映像能看十六進位；插上的 U 碟、網盤、以及這一頁開的 HTTP/FTP 服務都在同一處。", "Files seen the way a file manager sees them: folders entered, files copied, moved, renamed and deleted, deletions first to a bin; text changed, pictures shown, archives unpacked, images read as hexadecimal; a plugged-in drive, a network share and the HTTP/FTP server this page starts all in one place."),
+        own("像文件管理器那样看文件：进文件夹、复制、移动、改名、删除，删掉的先进回收站；文本能打开来改，压缩包能解，映像能看十六进制；插上的 U 盘、以及这一页开的 HTTP 服务都在同一处。", "像檔案管理員那樣看檔案：進資料夾、複製、移動、改名、刪除，刪掉的先進資源回收桶；文字能打開來改，壓縮檔能解，映像能看十六進位；插上的 U 碟、以及這一頁開的 HTTP 服務都在同一處。", "Files seen the way a file manager sees them: folders entered, files copied, moved, renamed and deleted, deletions first to a bin; text opened and changed, archives unpacked, images read as hexadecimal; a plugged-in drive and the HTTP server this page starts all in one place."),
     )
 }
 
