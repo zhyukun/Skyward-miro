@@ -19,3 +19,6 @@ notes/
 # Local miro adaptation build/check/pack scripts and config backups (not upstream)
 /*.sh
 devices/*.bak-*
+
+# Build outputs: images and packages stay out of the source tree
+/out/

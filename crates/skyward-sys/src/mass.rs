@@ -94,6 +94,20 @@ pub fn serve(names: &[String]) -> Result<()> {
         unmount_disk(name).with_context(|| format!("take {name}'s partitions down"))?;
         taken.push((name.clone(), disk));
     }
+    if let Err(e) = hand_over(gadget, &taken) {
+        // A half-made gadget holds the disks open and leaves the port
+        // without adb; both are put back before the page says why.
+        let _ = take_back();
+        return Err(e);
+    }
+    // The page keeps what is out itself; the property only tells a later
+    // start, so a refused write leaves the disks out all the same.
+    let _ = set_prop(OUT, &taken.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(","));
+    Ok(())
+}
+
+/// Build the mass storage functions over `taken` and give them the port.
+fn hand_over(gadget: &Path, taken: &[(String, PathBuf)]) -> Result<()> {
     // The port lets go of adb and of file transfer, and every function
     // goes off with it.
     usb::set("none", PORT_TIMEOUT).context("take the USB port down")?;
@@ -104,14 +118,14 @@ pub fn serve(names: &[String]) -> Result<()> {
         write(&function.join("lun.0/file"), &disk.to_string_lossy())?;
         write(&function.join("lun.0/removable"), "0")?;
         write(&function.join("lun.0/cdrom"), "0")?;
-        let link = gadget.join(CONFIG).join(format!("f{}", k + 1));
-        std::os::unix::fs::symlink(&function, &link).with_context(|| format!("link {name} into the port's configuration"))?;
+        // Named apart from init's own functions (f1 is MTP, f2 adb), so
+        // neither side tears the other's link away.
+        let link = gadget.join(CONFIG).join(format!("mass{k}"));
+        std::os::unix::fs::symlink(&function, &link)
+            .with_context(|| format!("link {name} into the port's configuration"))?;
     }
     let controller = controller()?;
     write(&gadget.join("UDC"), &controller).with_context(|| format!("give the port to {controller}"))?;
-    // The page keeps what is out itself; the property only tells a later
-    // start, so a refused write leaves the disks out all the same.
-    let _ = set_prop(OUT, &taken.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(","));
     Ok(())
 }
 
@@ -128,35 +142,78 @@ fn device(name: &str) -> Result<PathBuf> {
 /// Take the disks back: the functions go off, the port goes back to adb,
 /// and the page says nothing is out.
 pub fn release() -> Result<()> {
+    take_back()
+}
+
+/// Unbind the port, close every LUN's backing file, take the functions off,
+/// and give the port back to adb. The port comes back first: a failure on
+/// the way must not leave the phone without adb.
+fn take_back() -> Result<()> {
     let gadget = Path::new(GADGET);
     let unbound = write(&gadget.join("UDC"), "");
+    let closed = close_luns(gadget);
     let cleared = clear(gadget);
     let _ = set_prop(OUT, "");
     let back = usb::switch(usb::resting(), PORT_TIMEOUT).context("give the port back to adb");
+    back?;
     unbound?;
-    cleared?;
-    back
+    closed?;
+    cleared
 }
 
-/// Take every mass storage function off the gadget, and its links.
-fn clear(gadget: &Path) -> Result<()> {
-    let config = gadget.join(CONFIG);
-    for n in 1..=8 {
-        let link = config.join(format!("f{n}"));
-        if link.symlink_metadata().is_ok() {
-            let _ = fs::remove_file(&link);
-        }
-    }
-    let functions = gadget.join("functions");
-    if let Ok(entries) = fs::read_dir(&functions) {
+/// Close every mass storage LUN's backing file. A LUN still open keeps its
+/// block device busy, every mount of it failing with EBUSY until the phone
+/// restarts.
+fn close_luns(gadget: &Path) -> Result<()> {
+    let mut first: Option<std::io::Error> = None;
+    if let Ok(entries) = fs::read_dir(gadget.join("functions")) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("mass_storage.") {
-                let _ = fs::remove_dir_all(entry.path());
+            if name.starts_with("mass_storage.")
+                && let Err(e) = fs::write(entry.path().join("lun.0/file"), "")
+            {
+                first.get_or_insert(e);
             }
         }
     }
-    Ok(())
+    match first {
+        Some(e) => Err(anyhow::Error::new(e).context("close a disk's backing file")),
+        None => Ok(()),
+    }
+}
+
+/// Take every mass storage function off the gadget, and the links to it.
+fn clear(gadget: &Path) -> Result<()> {
+    // Links are found by what they point at, whatever they are named.
+    if let Ok(entries) = fs::read_dir(gadget.join(CONFIG)) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Ok(target) = fs::read_link(&path)
+                && target.to_string_lossy().contains("mass_storage")
+            {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+    let mut first: Option<std::io::Error> = None;
+    if let Ok(entries) = fs::read_dir(gadget.join("functions")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("mass_storage.") {
+                let dir = entry.path();
+                // The backing file goes first: configfs refuses the folder
+                // while a LUN holds a disk open.
+                let _ = fs::write(dir.join("lun.0/file"), "");
+                if let Err(e) = fs::remove_dir(&dir) {
+                    first.get_or_insert(e);
+                }
+            }
+        }
+    }
+    match first {
+        Some(e) => Err(anyhow::Error::new(e).context("take a mass storage function off")),
+        None => Ok(()),
+    }
 }
 
 /// The port's controller, the one file init names in `sys.usb.controller`.

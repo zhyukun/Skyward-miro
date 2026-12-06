@@ -192,6 +192,15 @@ fn long_page(cx: &Ctx) -> Canvas {
     sheet(cx, cx.t.m.h * 3, cx.t.pal.bg)
 }
 
+/// A canvas for a scrolling page whose list holds `rows` rows: three screens
+/// as usual, and taller where the list runs longer, since nothing draws past
+/// the canvas it is given and a long table would be cut off at its end.
+fn long_page_rows(cx: &Ctx, rows: usize) -> Canvas {
+    let t = cx.t;
+    let needed = t.m.content_top + t.m.row_h * rows as f32 + t.m.dp(160.0);
+    sheet(cx, (needed.ceil() as u32).max(t.m.h * 3), t.pal.bg)
+}
+
 /// How tall a long page whose content ends at `bottom` is: to the bottom
 /// margin after it, and never shorter than one screen.
 fn fitted(t: &Theme, bottom: f32) -> u32 {
@@ -2068,7 +2077,13 @@ pub fn partition(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let title = l.pick(PARTITION_TOOL);
     let top = t.m.content_top;
-    let mut c = long_page(cx);
+    // The table is longer than three screens on a phone with this many
+    // partitions, so the sheet is sized for the rows read.
+    let count = match &s.partitions {
+        Some(Ok(rows)) => rows.len(),
+        _ => 0,
+    };
+    let mut c = long_page_rows(cx, count);
     let mut out = Vec::new();
     let mut y = top;
     match &s.partitions {

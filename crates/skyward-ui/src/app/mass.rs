@@ -6,6 +6,13 @@ use super::*;
 /// What the page says when the swipe is slid with nothing ticked.
 pub const MASS_NONE_PICKED: Text = own("先勾一块盘", "先勾一塊碟", "Pick a disk first");
 
+/// What going back is told while disks are out to the computer.
+pub const MASS_STAY: Text = own(
+    "磁盘还在电脑上，先收回来再离开",
+    "磁碟還在電腦上，先收回來再離開",
+    "The disks are still out to the computer; take them back before leaving",
+);
+
 /// A disk the page lists: its name, how large it is, what it calls itself,
 /// and the partitions in it. The runtime fills these in; the page draws
 /// them.
@@ -153,5 +160,18 @@ mod tests {
         assert!(!app.frame(&f, &i).back, "the page stays while the disks are out");
         app.mass_back();
         assert!(!app.state.mass.serving());
+    }
+
+    #[test]
+    fn going_back_waits_while_disks_are_out() {
+        let (f, i) = (fonts(), info());
+        let mut app = page(&f, &i);
+        app.set_disks(Ok(vec![disk("sda", 3)]));
+        app.mass_out(vec!["sda".into()]);
+        app.key(Key::Back, 0);
+        assert_eq!(app.screen(), Screen::MassStorage, "the page cannot be left while the disks are out");
+        app.mass_back();
+        app.key(Key::Back, 0);
+        assert_eq!(app.screen(), Screen::Toolbox, "once they are back, back goes on");
     }
 }

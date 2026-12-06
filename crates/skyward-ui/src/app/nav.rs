@@ -155,6 +155,14 @@ impl App {
                 }
                 self.state.job = None;
             }
+            // Disks handed to the computer keep the page: leaving would hide
+            // the only way to take them back.
+            Screen::MassStorage => {
+                if self.state.mass.serving() {
+                    self.say(l.pick(MASS_STAY), now);
+                    return fx;
+                }
+            }
             Screen::Relabel => {
                 if self.state.relabel.as_ref().is_some_and(|j| j.outcome.is_none()) {
                     self.say(l.pick(WAIT_OR_STOP), now);
