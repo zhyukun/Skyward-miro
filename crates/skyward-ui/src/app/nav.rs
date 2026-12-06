@@ -310,6 +310,9 @@ impl App {
     pub(super) fn arrive_at(&mut self, s: Screen) -> Vec<Effect> {
         match s {
             Screen::Mount => vec![Effect::ReadMounts],
+            // The pages saved into the downloads are listed once storage is
+            // open; until then the page says why it lists none.
+            Screen::BrowserOffline if self.state.data == Data::Open => vec![Effect::ListOffline],
             Screen::MassStorage => vec![Effect::ReadDisks],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
             Screen::Partition => vec![Effect::ReadPartitions],

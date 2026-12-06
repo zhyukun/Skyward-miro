@@ -40,8 +40,8 @@ use skyward_systems::Who;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MassDisk, MountFailure, Part, PartKind, PartRow, PartStop, Place,
-    RenameRefused, Screen, Shot, SkyDlEnd, SHARE_FAILED, SHARE_FOLDER, SHARE_PORT, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
-    INSTALL_UNFINISHED, USB_DRIVE,
+    RenameRefused, Screen, Shot, SkyDlEnd, SHARE_FAILED, SHARE_FOLDER, SHARE_PORT, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION,
+    BROWSE_OFFLINE_TOO_BIG, DOWNLOADS, INSTALL_UNFINISHED, SKYDL_FOLDER, USB_DRIVE,
 };
 use skyward_ui::fmt::TimeZone;
 use skyward_ui::settings::Keeper;
@@ -77,6 +77,9 @@ const REST: Duration = Duration::from_secs(5);
 /// Where logs saved to the temporary folder go, in the recovery service's
 /// own folder, and where in internal storage the others do.
 const TMP_LOGS: &str = "/skyward/run/logs";
+/// How much of a page saved in the downloads the offline page reads: a
+/// page of words, as saving keeps one.
+const OFFLINE_MOST: u64 = 4 * 1024 * 1024;
 const STORAGE_LOGS: &str = "Skyward/logs";
 
 /// The folder of internal storage the system saves its own screenshots in,
@@ -2482,6 +2485,31 @@ impl Pages<'_> {
         Ok(())
     }
 
+    /// The pages saved into the downloads, listed for the offline page: what
+    /// `Save page` keeps there, newest first.
+    fn list_offline(&mut self) -> Result<()> {
+        let folder = Path::new(skyward_crypto::data::SDCARD).join(SKYDL_FOLDER);
+        let files = read_folder(&folder).map_err(|e| format!("{e:#}"));
+        self.app.set_offline(folder.to_string_lossy().into_owned(), files);
+        Ok(())
+    }
+
+    /// The page saved at `path` read with no network, as a page read over it
+    /// is shown: its address tells where it came from, which is what its
+    /// links are made whole against.
+    fn open_offline(&mut self, path: &str) -> Result<()> {
+        skyward_sys::kmsg(&format!("reading the page saved at {path}"))?;
+        let url = format!("file://{path}");
+        let page = match skyward_files::read_up_to(Path::new(path), OFFLINE_MOST) {
+            Ok(Some(bytes)) => Ok(skyward_net::browse::parse(&url, &String::from_utf8_lossy(&bytes))),
+            Ok(None) => Err(self.app.state.lang.pick(BROWSE_OFFLINE_TOO_BIG).to_string()),
+            Err(e) => Err(format!("{e:#}")),
+        };
+        self.app.browsed(url, page);
+        self.app.open(Screen::BrowserReader);
+        Ok(())
+    }
+
     /// What reading a page told.
     fn browse_told(&mut self) {
         let told = self.browser.as_ref().map(browse::Worker::events).unwrap_or_default();
@@ -2852,6 +2880,8 @@ impl Pages<'_> {
                 worker.stop()
             }
             Effect::Browse { url, ua } => self.open_page(url, ua)?,
+            Effect::ListOffline => self.list_offline()?,
+            Effect::OpenOffline(path) => self.open_offline(&path)?,
             Effect::ShareStart => self.share_files(now)?,
             Effect::ShareStop => self.stop_sharing(),
             // Logs that cannot be saved are the page's to report;

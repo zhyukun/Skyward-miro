@@ -112,6 +112,12 @@ pub fn named_file(words: &str) -> Option<String> {
     Some(words.chars().take(96).collect())
 }
 
+/// Whether `name` is a page the browser saved: the HTML it writes ends so.
+pub fn saved_page(name: &str) -> bool {
+    let tail = name.rsplit('.').next().unwrap_or("");
+    name.contains('.') && (tail.eq_ignore_ascii_case("html") || tail.eq_ignore_ascii_case("htm"))
+}
+
 /// Whether `url` names such a file, read by its last dot past the query.
 pub fn sniffable(url: &str) -> bool {
     let path = url.split(['?', '#']).next().unwrap_or(url);
@@ -266,6 +272,34 @@ impl App {
         self.refresh();
     }
 
+    /// The runtime listed `folder` of the downloads for the offline page, or
+    /// could not read it: the pages saved there, newest first.
+    pub fn set_offline(&mut self, folder: String, files: Result<Vec<FileRow>, String>) {
+        self.state.offline_folder = folder;
+        match files {
+            Ok(rows) => {
+                let mut pages: Vec<FileRow> =
+                    rows.into_iter().filter(|row| row.kind == FileKind::File && saved_page(&row.name)).collect();
+                pages.sort_by(|a, b| b.modified.cmp(&a.modified));
+                self.state.offline = pages;
+                self.state.offline_why = None;
+            }
+            Err(why) => {
+                self.state.offline.clear();
+                self.state.offline_why = Some(why);
+            }
+        }
+        self.refresh();
+    }
+
+    /// Hand the page saved at `k` in the list to the runtime to read.
+    pub(super) fn browse_offline(&mut self, k: usize) -> Vec<Effect> {
+        let folder = self.state.offline_folder.clone();
+        let Some(row) = self.state.offline.get(k) else { return Vec::new() };
+        let path = format!("{}/{}", folder.trim_end_matches('/'), row.name);
+        vec![Effect::OpenOffline(path)]
+    }
+
     /// Hand the `k`th file the page names to the downloads, as the save cell
     /// hands the page itself.
     pub(super) fn browse_sniff_get(&mut self, k: usize, now: u64) -> Vec<Effect> {
@@ -339,6 +373,26 @@ pub const BROWSE_SNIFF_NOTE: Text = own(
     "The archives, images and packages the page names are listed here; a row hands that file to the downloads, which keep it in Download."
 );
 pub const BROWSE_SNIFF_STARTED: Text = own("已放进下载，存成 ", "已放進下載，存成 ", "Handed to the downloads as ");
+
+/// The page that reads the pages saved into the downloads again.
+pub const BROWSE_OFFLINE: Text = own("离线页面", "離線頁面", "Offline pages");
+pub const BROWSE_OFFLINE_EMPTY: Text = own(
+    "Download 里还没有存下来的网页。在网页的菜单里点「保存网页」，就会存到这里。",
+    "Download 裡還沒有存下來的網頁。在網頁的選單裡點「儲存網頁」，就會存到這裡。",
+    "No page has been saved into Download yet. The menu's Save page keeps one there."
+);
+pub const BROWSE_OFFLINE_WHY: Text = own("Download 读不到：", "Download 讀不到：", "Download could not be read: ");
+pub const BROWSE_OFFLINE_CLOSED: Text = own(
+    "存储还没打开：先在主页打开数据分区，再回来看这里存下的网页。",
+    "儲存還沒開啟：先在首頁開啟資料分區，再回來看這裡存下的網頁。",
+    "Storage is not open: open the data partition from the home page, then come back to the pages kept here."
+);
+pub const BROWSE_OFFLINE_TOO_BIG: Text = own("这一页太大，读不进来了。", "這一頁太大，讀不進來了。", "The page is too large to read.");
+pub const BROWSE_OFFLINE_NOTE: Text = own(
+    "这些是「保存网页」存进 Download 的 HTML，点一行就读出来，不用联网。",
+    "這些是「儲存網頁」存進 Download 的 HTML，點一行就讀出來，不用連網。",
+    "These are the HTML pages Save page keeps in Download; a row reads one without the network."
+);
 
 /// The page that picks what a site is told this browser is.
 pub const BROWSE_IDENTITY: Text = own("浏览器标识", "瀏覽器識別", "Identity");
@@ -658,6 +712,70 @@ mod tests {
             "and it goes into the downloads folder"
         );
         assert_eq!(toast(&app), Some(format!("已放进下载，存成 Example.html").as_str()));
+    }
+
+    /// A file in the downloads, as the runtime lists one.
+    fn saved(name: &str, modified: i64) -> FileRow {
+        FileRow { name: name.into(), kind: FileKind::File, size: 2048, modified, mode: 0o100644, uid: 0, gid: 0 }
+    }
+
+    #[test]
+    fn the_offline_page_lists_the_pages_saved_in_the_downloads() {
+        let mut app = App::new(Screen::BrowserOffline, W, H, PPD);
+        app.state.data = Data::Open;
+        app.set_offline(
+            "/sdcard/Download".into(),
+            Ok(vec![
+                saved("rom.zip", 900),
+                saved("news.html", 300),
+                saved("blog.HTM", 700),
+                FileRow { kind: FileKind::Folder { items: Some(2) }, ..saved("folder.html", 800) },
+            ]),
+        );
+        let listed: Vec<&str> = app.state.offline.iter().map(|row| row.name.as_str()).collect();
+        assert_eq!(listed, ["blog.HTM", "news.html"], "the pages, the newest first, and no folder");
+        assert_eq!(app.state.offline_why, None);
+    }
+
+    #[test]
+    fn a_download_that_will_not_read_says_why_it_lists_nothing() {
+        let mut app = App::new(Screen::BrowserOffline, W, H, PPD);
+        app.set_offline("/sdcard/Download".into(), Err("no such folder".into()));
+        assert!(app.state.offline.is_empty());
+        assert_eq!(app.state.offline_why.as_deref(), Some("no such folder"));
+        assert_eq!(app.state.offline_folder, "/sdcard/Download", "and the folder it looked in is kept");
+    }
+
+    #[test]
+    fn a_page_saved_is_read_where_it_sits() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserOffline, W, H, PPD);
+        app.state.data = Data::Open;
+        app.set_offline("/sdcard/Download".into(), Ok(vec![saved("news.html", 300)]));
+        let fx = tap(&mut app, &f, &i, Action::OfflineOpen(0));
+        assert_eq!(fx, vec![Effect::OpenOffline("/sdcard/Download/news.html".into())], "the page is handed over to be read");
+    }
+
+    #[test]
+    fn the_menu_s_offline_cell_opens_the_list_of_saved_pages() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.state.data = Data::Open;
+        app.browsed("http://example.com".into(), Ok(page()));
+        app.open(Screen::BrowserMenu);
+        app.refresh();
+        let k = MENU
+            .iter()
+            .enumerate()
+            .flat_map(|(r, row)| row.iter().enumerate().map(move |(c, item)| (r * MENU_COLS + c, item)))
+            .find(|(_, item)| matches!(item.act, MenuAct::Offline))
+            .expect("an offline cell in the menu")
+            .0;
+        app.state.menu_page = k / (MENU_COLS * MENU_ROWS);
+        app.refresh();
+        let fx = tap(&mut app, &f, &i, Action::MenuDo(k));
+        assert_eq!(app.screen(), Screen::BrowserOffline, "the cell opens the list");
+        assert_eq!(fx, vec![Effect::ListOffline], "and storage being open, the downloads are listed");
     }
 
     #[test]

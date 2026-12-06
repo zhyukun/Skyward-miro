@@ -874,6 +874,7 @@ impl App {
             }
             Action::ClearDo => return self.browse_clear(now),
             Action::SniffGet(k) => return self.browse_sniff_get(k, now),
+            Action::OfflineOpen(k) => return self.browse_offline(k),
             Action::IdentityPick(k) => {
                 if k < IDENTITIES.len() && self.state.identity != k {
                     self.state.identity = k;
@@ -965,6 +966,10 @@ impl App {
                     Some(MenuAct::Sniff) => {
                         self.back(now);
                         return self.act(Action::Open(Screen::BrowserSniff), now);
+                    }
+                    Some(MenuAct::Offline) => {
+                        self.back(now);
+                        return self.act(Action::Open(Screen::BrowserOffline), now);
                     }
                     Some(MenuAct::Look) => {
                         self.back(now);

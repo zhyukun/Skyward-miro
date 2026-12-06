@@ -5,7 +5,7 @@
 //! a time zone by its name in the tz database, a part or a place by its
 //! name, so a later version that lists them otherwise reads them the same.
 
-use crate::app::{Place, State, SystemZone, SCREEN_OFF, TIME_ZONES};
+use crate::app::{Look, Place, State, SystemZone, ENGINES, IDENTITIES, SCREEN_OFF, TIME_ZONES};
 use crate::Lang;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -61,11 +61,64 @@ pub struct Settings {
     /// The file manager's own choices: how the rows are drawn, what a
     /// delete does with an entry, and where the two panes start.
     pub files: Files,
+    /// The browser's: the bookmarks and history its pages list, and the
+    /// look, search engine and identity last picked.
+    pub browser: Browser,
     /// Sections a later version writes and this one does not read, kept as
     /// they came, so one going back writes them out again rather than
     /// losing them.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// How many addresses of the history are kept: the newest, since a
+/// recovery's browser is read now and then, not every day.
+pub const HISTORY_KEPT: usize = 200;
+/// How many bookmarks are kept.
+pub const BOOKMARKS_KEPT: usize = 200;
+
+/// The browser's kept pages and choices, kept beside the settings page's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Browser {
+    /// The addresses read, oldest first.
+    pub history: Vec<String>,
+    /// The addresses kept to open again, the last one first.
+    pub bookmarks: Vec<String>,
+    /// The search engine picked, by its place among [`ENGINES`].
+    pub engine: usize,
+    /// The identity a page is asked for under, by its place among
+    /// [`IDENTITIES`].
+    pub identity: usize,
+    /// How the address bar is drawn.
+    pub bar: Bar,
+}
+
+/// The address bar's look, as the look page's sliders set it: each from 0
+/// at its left end to 1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bar {
+    pub round: f32,
+    pub solid: f32,
+    pub edge: f32,
+    pub wide: f32,
+    pub face: f32,
+}
+
+impl Default for Browser {
+    fn default() -> Self {
+        Browser { history: Vec::new(), bookmarks: Vec::new(), engine: 0, identity: 0, bar: Bar::default() }
+    }
+}
+
+impl Default for Bar {
+    /// What the bar looks like before the look page is touched, as
+    /// [`Look::new`] has it.
+    fn default() -> Self {
+        let look = Look::new();
+        Bar { round: look.round, solid: look.solid, edge: look.edge, wide: look.wide, face: look.face }
+    }
 }
 
 /// The file manager's choices, kept beside the settings page's.
@@ -205,6 +258,19 @@ impl Settings {
                 left: state.twin_left.clone(),
                 right: state.twin_right.clone(),
             },
+            browser: Browser {
+                history: kept_addresses(&state.browser.history, HISTORY_KEPT),
+                bookmarks: kept_addresses(&state.browser.bookmarks, BOOKMARKS_KEPT),
+                engine: state.engine.min(ENGINES.len() - 1),
+                identity: state.identity.min(IDENTITIES.len() - 1),
+                bar: Bar {
+                    round: state.look.round,
+                    solid: state.look.solid,
+                    edge: state.look.edge,
+                    wide: state.look.wide,
+                    face: state.look.face,
+                },
+            },
             extra: serde_json::Map::new(),
         }
     }
@@ -283,12 +349,39 @@ impl Settings {
         if self.files.right.starts_with('/') {
             state.twin_right = self.files.right.clone();
         }
+        state.browser.history = addresses(&self.browser.history, HISTORY_KEPT);
+        state.browser.bookmarks = addresses(&self.browser.bookmarks, BOOKMARKS_KEPT);
+        state.engine = self.browser.engine.min(ENGINES.len() - 1);
+        state.identity = self.browser.identity.min(IDENTITIES.len() - 1);
+        let bar = &self.browser.bar;
+        let now = &state.look;
+        state.look = Look {
+            round: if (0.0..=1.0).contains(&bar.round) { bar.round } else { now.round },
+            solid: if (0.0..=1.0).contains(&bar.solid) { bar.solid } else { now.solid },
+            edge: if (0.0..=1.0).contains(&bar.edge) { bar.edge } else { now.edge },
+            wide: if (0.0..=1.0).contains(&bar.wide) { bar.wide } else { now.wide },
+            face: if (0.0..=1.0).contains(&bar.face) { bar.face } else { now.face },
+        };
     }
 }
 
 /// The names of those of `all` that are `ticked`.
 fn names(ticked: &[bool], all: &[&str]) -> Vec<String> {
     all.iter().zip(ticked).filter(|&(_, &on)| on).map(|(name, _)| name.to_string()).collect()
+}
+
+/// The last `most` of `addresses`, as the history keeps them: what is kept
+/// of an address is its start, so a long one is cut where a character ends.
+fn kept_addresses(addresses: &[String], most: usize) -> Vec<String> {
+    let start = addresses.len().saturating_sub(most);
+    addresses[start..].iter().map(|address| address.chars().take(2048).collect()).collect()
+}
+
+/// The addresses `kept` holds, newest `most` of them, with nothing that is
+/// not an address: the file may have been written by another hand.
+fn addresses(kept: &[String], most: usize) -> Vec<String> {
+    let start = kept.len().saturating_sub(most);
+    kept[start..].iter().filter(|address| address.contains("://")).map(|address| address.chars().take(2048).collect()).collect()
 }
 
 /// Which of `all` the names `kept` tick.
@@ -541,6 +634,50 @@ mod tests {
         assert_eq!(state.system_zone, None, "a zone the recovery carries no rules for");
         assert_eq!(state.backup, [true, false, false, false, false], "a part this version has not is left out");
         assert_eq!(state.logs, [false, true]);
+    }
+
+    #[test]
+    fn the_browser_s_marks_and_look_go_round_through_the_file() {
+        let mut state = State::default();
+        state.browser.history = vec!["http://example.com/a".into(), "http://example.com/b".into()];
+        state.browser.bookmarks = vec!["http://example.com/b".into()];
+        state.engine = 2;
+        state.identity = 3;
+        state.look.round = 0.25;
+        state.look.wide = 0.75;
+        let kept = Settings::read(&Settings::of(&state).text()).unwrap();
+        let mut back = State::default();
+        kept.apply(&mut back);
+        assert_eq!(back.browser.history, state.browser.history, "the pages read are back, oldest first");
+        assert_eq!(back.browser.bookmarks, state.browser.bookmarks, "and the ones kept to open again");
+        assert_eq!((back.engine, back.identity), (2, 3), "with the search engine and identity picked");
+        assert_eq!((back.look.round, back.look.wide), (0.25, 0.75), "and the bar as it was drawn");
+        assert_eq!(Settings::of(&back), Settings::of(&state));
+    }
+
+    #[test]
+    fn a_browser_file_naming_more_than_the_pages_offer_keeps_what_they_do() {
+        let kept = Settings {
+            browser: Browser {
+                history: std::iter::once("not an address".to_string())
+                    .chain((0..HISTORY_KEPT + 5).map(|k| format!("http://example.com/{k}")))
+                    .collect(),
+                bookmarks: vec!["not an address".into(), "https://example.com/kept".into()],
+                engine: 9,
+                identity: 9,
+                bar: Bar { round: 3.0, solid: -1.0, edge: 0.4, ..Bar::default() },
+            },
+            ..Settings::default()
+        };
+        let mut state = State::default();
+        let start = State::default();
+        kept.apply(&mut state);
+        assert_eq!(state.browser.history.len(), HISTORY_KEPT, "the newest of a long history");
+        assert_eq!(state.browser.history[HISTORY_KEPT - 1], format!("http://example.com/{}", HISTORY_KEPT + 4));
+        assert_eq!(state.browser.bookmarks, vec!["https://example.com/kept".to_string()], "nothing that is not an address");
+        assert_eq!((state.engine, state.identity), (ENGINES.len() - 1, IDENTITIES.len() - 1), "a place among those offered");
+        assert_eq!((state.look.round, state.look.solid), (start.look.round, start.look.solid), "and a slider where it was");
+        assert_eq!(state.look.edge, 0.4);
     }
 
     #[test]

@@ -17,6 +17,8 @@ pub enum MenuAct {
     Identity,
     /// The page that offers the files a page names.
     Sniff,
+    /// The page that lists the pages saved in the downloads.
+    Offline,
     /// The page whose sliders shape the address bar.
     Look,
     /// The group of the settings that says what this build is.
@@ -83,7 +85,7 @@ pub const MENU: [[MenuItem; MENU_COLS]; MENU_PAGES * MENU_ROWS] = [
         MenuItem { name: own("设置", "設定", "Settings"), act: MenuAct::Settings },
         MenuItem { name: own("页内查找", "頁內尋找", "Find in page"), act: MenuAct::Soon },
         MenuItem { name: own("保存网页", "儲存網頁", "Save page"), act: MenuAct::Save },
-        MenuItem { name: own("离线页面", "離線頁面", "Offline page"), act: MenuAct::Soon },
+        MenuItem { name: own("离线页面", "離線頁面", "Offline page"), act: MenuAct::Offline },
     ],
     [
         MenuItem { name: own("标记广告", "標記廣告", "Mark ad"), act: MenuAct::Soon },

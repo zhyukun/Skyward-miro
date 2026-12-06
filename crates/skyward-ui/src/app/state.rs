@@ -247,6 +247,13 @@ pub struct State {
     pub twin_right: String,
     /// The pages the browser pages read.
     pub browser: Browser,
+    /// The folder of internal storage the saved pages are listed from, its
+    /// full path.
+    pub offline_folder: String,
+    /// The pages saved there, newest first, as last listed.
+    pub offline: Vec<FileRow>,
+    /// Why there are none, where the folder could not be read.
+    pub offline_why: Option<String>,
     /// The folder of internal storage a file to install is chosen in, its
     /// path from the top of the storage.
     pub storage: Folder,
@@ -451,6 +458,9 @@ impl Default for State {
             twin_left: "/".into(),
             twin_right: "/".into(),
             browser: Browser::new(),
+            offline_folder: String::new(),
+            offline: Vec::new(),
+            offline_why: None,
             traffic: Traffic::default(),
         }
     }

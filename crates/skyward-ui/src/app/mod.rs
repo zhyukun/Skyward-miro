@@ -246,6 +246,9 @@ pub enum Screen {
     BrowserTerms,
     BrowserIdentity,
     BrowserSniff,
+    /// The pages saved into the downloads folder, to read again with the
+    /// network down.
+    BrowserOffline,
     BrowserPrivacy,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
@@ -587,6 +590,8 @@ pub enum Action {
     IdentityPick(usize),
     /// Hand the file at this place in the sniffed list to the downloads.
     SniffGet(usize),
+    /// Read the page saved at this place in the list.
+    OfflineOpen(usize),
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),
@@ -701,6 +706,12 @@ pub enum Effect {
     /// Read the page at this address for the browser pages, telling it with
     /// [`App::browsed`].
     Browse { url: String, ua: String },
+    /// List the pages saved into the downloads folder, telling what is there
+    /// with [`App::set_offline`].
+    ListOffline,
+    /// Read the page saved at this full path, offline, telling it with
+    /// [`App::browsed`].
+    OpenOffline(String),
     /// List the folder at this path from the top of a place, to choose a
     /// file to install in, telling what it holds with [`App::set_place`].
     ReadPlace(Place, String),

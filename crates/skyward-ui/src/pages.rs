@@ -4,6 +4,7 @@ use crate::app::{
     BROWSE_CLEAR_HISTORY, BROWSE_CLEAR_NOTE, BROWSE_DOWNLOADS, BROWSE_DOWNLOADS_EMPTY,
     BROWSE_PRIVATE, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
     BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
+    BROWSE_OFFLINE, BROWSE_OFFLINE_CLOSED, BROWSE_OFFLINE_EMPTY, BROWSE_OFFLINE_NOTE, BROWSE_OFFLINE_WHY,
     BROWSE_PRIVACY, BROWSE_PRIVACY_PARA, BROWSE_TERMS, BROWSE_TERMS_PARA, BROWSE_IDENTITY, BROWSE_IDENTITY_NONE, BROWSE_SNIFF, BROWSE_SNIFF_EMPTY, BROWSE_SNIFF_NOTE, IDENTITIES, identity,
     BROWSE_MENU, BROWSE_TABS_EMPTY, ENGINES, BROWSE_TO_DOWNLOADS, MENU, MENU_COLS, MENU_PAGES, MENU_ROWS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
@@ -136,6 +137,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserPrivacy => browser_privacy(cx),
         Screen::BrowserIdentity => browser_identity(cx),
         Screen::BrowserSniff => browser_sniff(cx),
+        Screen::BrowserOffline => browser_offline(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2572,6 +2574,41 @@ pub fn browser_sniff(cx: &Ctx) -> Frame {
             let note = widgets::footnote(&mut c, t, f, list.bottom + m.dp(8.0), l.pick(BROWSE_SNIFF_NOTE));
             (note, hits(&list.rows, &acts))
         }
+    };
+    Frame::new(t, fit(c, t, y), out, title, top)
+}
+
+/// The pages saved into the downloads, newest first, read without the
+/// network; where storage is not open, or the folder will not read, the line
+/// saying so instead.
+pub fn browser_offline(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(BROWSE_OFFLINE);
+    let mut c = page(cx);
+    let top = m.content_top;
+    let said = match (&s.offline_why, s.data == Data::Open) {
+        (Some(why), _) => Some(format!("{}{why}", l.pick(BROWSE_OFFLINE_WHY))),
+        (None, false) => Some(l.pick(BROWSE_OFFLINE_CLOSED).to_string()),
+        (None, true) if s.offline.is_empty() => Some(l.pick(BROWSE_OFFLINE_EMPTY).to_string()),
+        _ => None,
+    };
+    let (y, out) = match (said, s.offline.is_empty()) {
+        (Some(said), _) => (widgets::footnote(&mut c, t, f, top + m.dp(8.0), &said), Vec::new()),
+        (None, false) => {
+            let sizes: Vec<String> = s.offline.iter().map(|page| fmt::bytes(page.size)).collect();
+            let rows: Vec<Row> = s
+                .offline
+                .iter()
+                .zip(&sizes)
+                .map(|(page, size)| Row::new(page.name.as_str()).subtitle(size.as_str()).trail(Trail::Arrow))
+                .collect();
+            let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
+            let acts: Vec<Action> = (0..s.offline.len()).map(Action::OfflineOpen).collect();
+            let note = widgets::footnote(&mut c, t, f, list.bottom + m.dp(8.0), l.pick(BROWSE_OFFLINE_NOTE));
+            (note, hits(&list.rows, &acts))
+        }
+        (None, true) => (top, Vec::new()),
     };
     Frame::new(t, fit(c, t, y), out, title, top)
 }

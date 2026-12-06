@@ -458,7 +458,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 218] = [
+    let pages: [PageShot; 219] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1123,6 +1123,26 @@ fn main() -> Result<()> {
         }),
         ("245-take-browser-info-light", Screen::BrowserInfo, false, &|app| {
             app.browsed("https://bbs.gfan.com/forum-2-1.html".into(), Ok(read_page()));
+        }),
+        ("252-take-browser-offline-light", Screen::BrowserOffline, false, &|app| {
+            app.state.data = Data::Open;
+            let saved = |name: &str, size: u64, modified: i64| FileRow {
+                name: name.into(),
+                kind: FileKind::File,
+                size,
+                modified,
+                mode: 0o100644,
+                uid: 0,
+                gid: 0,
+            };
+            app.set_offline(
+                "/sdcard/Download".into(),
+                Ok(vec![
+                    saved("Skyward-浏览器不做项清单.html", 512 * 1024, 1_781_000_000),
+                    saved("Redmi-K80-Pro-分区表.html", 96 * 1024, 1_780_900_000),
+                    saved("gfan-thread-2-1.html", 2 * 1024 * 1024, 1_780_800_000),
+                ]),
+            );
         }),
         ("251-take-browser-sniff-light", Screen::BrowserSniff, false, &|app| {
             let mut page = read_page();
