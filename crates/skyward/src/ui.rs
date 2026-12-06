@@ -37,7 +37,7 @@ use skyward_systems::Who;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartRow, PartStop, Place,
-    RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
+    RenameRefused, Screen, Shot, SkyDlEnd, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
     INSTALL_UNFINISHED, USB_DRIVE,
 };
 use skyward_ui::settings::Keeper;
@@ -1225,6 +1225,8 @@ struct Pages<'a> {
     /// Asking GitHub for Skyward's newest release, and updating to it.
     skyward_checker: Option<updates::Worker>,
     skyward_updater: Option<updates::Worker>,
+    /// Taking a file from an address into internal storage.
+    sky_downloader: Option<updates::Worker>,
     /// The terminal page's shell, from when the page first asks for one.
     shell: Option<pty::Shell>,
     /// The USB drive plugged in, looked for each second.
@@ -1432,6 +1434,7 @@ impl<'a> Pages<'a> {
             downloader: None,
             skyward_checker: None,
             skyward_updater: None,
+            sky_downloader: None,
             shell: None,
             plugged: None,
             seen: None,
@@ -1616,6 +1619,7 @@ impl<'a> Pages<'a> {
         self.keep_settings(now)?;
         self.updates_told(now)?;
         self.skyward_told(now)?;
+        self.sky_download_told(now)?;
         self.decrypt_told(now)?;
         self.shell_told()?;
         self.take_in(drive_told, now)?;
@@ -1810,6 +1814,9 @@ impl<'a> Pages<'a> {
         if let Some(u) = &self.skyward_updater {
             fds.push(u.fd());
         }
+        if let Some(f) = &self.sky_downloader {
+            fds.push(f.fd());
+        }
         if let Some(s) = &self.systems_worker {
             fds.push(s.fd());
         }
@@ -1836,6 +1843,7 @@ impl<'a> Pages<'a> {
             || self.downloader.is_some()
             || self.skyward_checker.is_some()
             || self.skyward_updater.is_some()
+            || self.sky_downloader.is_some()
             || systems_busy;
         let joining = self.app.state.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| matches!(j.stage, Joining::Joining | Joining::Addressing));
         let running = match &self.shell {
@@ -2272,7 +2280,7 @@ impl Pages<'_> {
                         updates::End::Downloaded => DownloadEnd::Downloaded,
                         updates::End::Stopped => DownloadEnd::Stopped,
                         updates::End::Failed(why) => DownloadEnd::Failed(why),
-                        updates::End::Updated(_) | updates::End::NotWritten(_) | updates::End::WriteFailed(..) => {
+                        updates::End::Updated(_) | updates::End::NotWritten(_) | updates::End::WriteFailed(..) | updates::End::Fetched => {
                             unreachable!("a system's full package is only downloaded")
                         }
                     };
@@ -2281,7 +2289,7 @@ impl Pages<'_> {
                     self.app.download_ended(end, have, now);
                     fetched = true;
                 }
-                updates::Event::Checked(_) | updates::Event::SkywardChecked(_) | updates::Event::Writing { .. } => {
+                updates::Event::Checked(_) | updates::Event::SkywardChecked(_) | updates::Event::Writing { .. } | updates::Event::Piece(..) => {
                     unreachable!("a download asks nothing of its own, and writes nothing")
                 }
             }
@@ -2319,17 +2327,51 @@ impl Pages<'_> {
                         updates::End::Failed(why) => SkywardEnd::Download(why),
                         updates::End::NotWritten(why) => SkywardEnd::NotWritten(why),
                         updates::End::WriteFailed(slots, why) => SkywardEnd::WriteFailed(slots, why),
-                        updates::End::Downloaded => unreachable!("Skyward's build is written once it is downloaded"),
+                        updates::End::Downloaded | updates::End::Fetched => unreachable!("Skyward's build is written once it is downloaded"),
                     };
                     skyward_sys::kmsg(&format!("updating Skyward ended: {end:?}"))?;
                     self.app.skyward_ended(end, now);
                     updated = true;
                 }
-                updates::Event::Checked(_) | updates::Event::SkywardChecked(_) => unreachable!("an update asks nothing of its own"),
+                updates::Event::Checked(_) | updates::Event::SkywardChecked(_) | updates::Event::Piece(..) => {
+                    unreachable!("an update asks nothing of its own")
+                }
             }
         }
         if updated {
             self.skyward_updater = None;
+        }
+        Ok(())
+    }
+
+    /// How taking a file from an address into internal storage goes.
+    fn sky_download_told(&mut self, now: u64) -> Result<()> {
+        let told = self.sky_downloader.as_ref().map(updates::Worker::events).unwrap_or_default();
+        let mut ended = false;
+        for ev in told {
+            match ev {
+                updates::Event::Piece(progress, rate) => self.app.sky_dl_progress(progress, rate),
+                updates::Event::Ended(end) => {
+                    let end = match end {
+                        updates::End::Fetched => SkyDlEnd::Done,
+                        updates::End::Stopped => SkyDlEnd::Stopped,
+                        updates::End::Failed(why) => SkyDlEnd::Failed(why),
+                        updates::End::Downloaded
+                        | updates::End::Updated(_)
+                        | updates::End::NotWritten(_)
+                        | updates::End::WriteFailed(..) => unreachable!("taking a file writes nothing into a partition"),
+                    };
+                    skyward_sys::kmsg(&format!("taking a file from an address ended: {end:?}"))?;
+                    self.app.sky_dl_ended(end, now);
+                    ended = true;
+                }
+                updates::Event::Checked(_) | updates::Event::SkywardChecked(_) | updates::Event::Writing { .. } => {
+                    unreachable!("taking a file asks nothing of its own")
+                }
+            }
+        }
+        if ended {
+            self.sky_downloader = None;
         }
         Ok(())
     }
@@ -2642,6 +2684,8 @@ impl Pages<'_> {
                 self.skyward_updater = Some(updates::Worker::start(task, self.servers.clone())?);
             }
             Effect::StopSkywardUpdate => self.skyward_updater.as_ref().context("Skyward is not being updated")?.stop(),
+            Effect::SkyDownload { url, path, pieces } => self.sky_download(url, path, pieces)?,
+            Effect::StopSkyDownload => self.sky_downloader.as_ref().context("no file is being taken from an address")?.stop(),
             // Logs that cannot be saved are the page's to report;
             // the recovery carries on.
             Effect::ExportLogs { recovery, kernel, storage } => {
@@ -2979,6 +3023,17 @@ impl Pages<'_> {
                 self.app.download_ended(DownloadEnd::Failed(Failure::Other(format!("{e:#}"))), have, now);
             }
         }
+        Ok(())
+    }
+
+    /// Take the file at `url` into `path`, under internal storage, in
+    /// `pieces` at once.
+    fn sky_download(&mut self, url: String, path: String, pieces: u64) -> Result<()> {
+        ensure!(self.sky_downloader.is_none(), "a file is being taken from an address already");
+        let path = Path::new(skyward_crypto::data::SDCARD).join(&path);
+        skyward_sys::kmsg(&format!("taking a file into {} in {pieces} pieces", path.display()))?;
+        let task = updates::Task::FetchFile { url, path, pieces };
+        self.sky_downloader = Some(updates::Worker::start(task, self.servers.clone())?);
         Ok(())
     }
 

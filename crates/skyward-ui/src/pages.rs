@@ -5,6 +5,7 @@ use crate::app::{
     BACKUP_PARTS, DATA_ERASED, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, SCREEN_OFF, TARGETS, TIME_ZONES, USB_DRIVE_UNREADABLE,
     USB_DRIVE_WANTED, WIPES, installs, starting,
 };
+use crate::app::{PIECES, SKYDL_ADDRESS, SKYDL_AGAIN, SKYDL_DONE, SKYDL_FOLDER, SKYDL_GETTING, SKYDL_HINT, SKYDL_PIECE_ONE, SKYDL_PIECES, SKYDL_RESET, SKYDL_SAVE_TO, SKYDL_START, SKYDL_STOP, SKYDL_STOPPING, SKYDL_STOPPED, SkyDlEnd, SkyProgress};
 use crate::canvas::Canvas;
 use crate::color::Rgba;
 use crate::editor;
@@ -2412,17 +2413,68 @@ pub fn sky_send(cx: &Ctx) -> Frame {
     )
 }
 
-/// Downloads taken in pieces at a time, the browser's given to it.
+/// Taking a file from an address on the network, in pieces at once: the
+/// address, how many pieces, and where it goes; then how far it has come,
+/// and how it ended.
 pub fn sky_download(cx: &Ctx) -> Frame {
-    tool_page(
-        cx,
-        SKY_DOWNLOAD,
-        [
-            "把下载分成多段同时取，断了一段的接着取；浏览器的下载请求先交给它，它没启用时浏览器那边也留一行提示。取回的地址、并发段数和 UA 都在右上角的设置里改。",
-            "把下載分成多段同時取，斷了一段接著取；瀏覽器的下載請求先交給它，它沒啟用時瀏覽器那邊也留一行提示。取回的位址、並發段數和 UA 都在右上角的設定裡改。",
-            "Downloads taken in pieces at a time, a broken piece picked up where it stopped; the browser's downloads go to it first, and the browser says so either way. Address, how many pieces at once and the user agent are set under the gear.",
-        ],
-    )
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(SKY_DOWNLOAD);
+    let top = m.content_top;
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let Some(job) = &s.sky_dl else {
+        let y = widgets::section_first(&mut c, t, f, top, l.pick(SKYDL_ADDRESS));
+        let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.sky_url);
+        let pieces = format!("{} {}", PIECES[s.sky_pieces], l.pick(SKYDL_PIECE_ONE));
+        let folder = tr!(l, "内部存储/{SKYDL_FOLDER}", "內部儲存/{SKYDL_FOLDER}", "Internal storage/{SKYDL_FOLDER}");
+        let rows = [
+            Row::new(l.pick(SKYDL_PIECES)).trail(Trail::Choice(pieces.as_str())),
+            Row::new(l.pick(SKYDL_SAVE_TO)).trail(Trail::Value(folder.as_str())),
+            Row::new(l.pick(SKYDL_START)),
+        ];
+        let list = widgets::list(&mut c, t, f, below + m.card_gap, &rows);
+        out.push(Hit { rect: list.rows[0], action: Action::SkyPiecesNext });
+        out.push(Hit { rect: list.rows[2], action: Action::SkyStart });
+        widgets::footnote(&mut c, t, f, list.bottom, l.pick(SKYDL_HINT));
+        keyboard_hits(&mut c, t, f, s, l.pick(SKYDL_START), &mut out);
+        return Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) };
+    };
+    let (detail, done) = match &job.progress {
+        None => (l.pick(SKYDL_GETTING).to_string(), None),
+        Some(SkyProgress::Downloading { done, total }) if *total > 0 => {
+            let (size, whole) = (fmt::file_size(*done), fmt::file_size(*total));
+            let (rate, unit) = fmt::speed(job.rate);
+            let detail = tr!(l, "{size} / {whole} · {rate} {unit}", "{size} / {whole} · {rate} {unit}", "{size} of {whole} · {rate} {unit}");
+            (detail, Some(share(*done, *total)))
+        }
+        Some(SkyProgress::Downloading { .. }) => (l.pick(SKYDL_GETTING).to_string(), None),
+        Some(SkyProgress::Joining { done, total }) => {
+            (tr!(l, "正在合并分片 {done} / {total}", "正在合併分段 {done} / {total}", "Joining {done} of {total} pieces"), Some(share(*done, *total)))
+        }
+    };
+    let y = widgets::progress_card(&mut c, t, f, top, &job.name, &detail, done);
+    match &job.outcome {
+        None => {
+            let label = l.pick(if job.stopping { SKYDL_STOPPING } else { SKYDL_STOP });
+            let stop = widgets::list(&mut c, t, f, y + m.card_gap, &[Row::new(label)]);
+            if !job.stopping {
+                out.extend(hits(&stop.rows, &[Action::SkyStop]));
+            }
+        }
+        Some(end) => {
+            let why = match end {
+                SkyDlEnd::Done => l.pick(SKYDL_DONE).to_string(),
+                SkyDlEnd::Stopped => l.pick(SKYDL_STOPPED).to_string(),
+                SkyDlEnd::Failed(failure) => fmt::download_failure(l, failure),
+            };
+            let y = widgets::footnote(&mut c, t, f, y + m.card_gap, &why);
+            let rows = [Row::new(l.pick(SKYDL_AGAIN)), Row::new(l.pick(SKYDL_RESET))];
+            let list = widgets::list(&mut c, t, f, y + m.card_gap, &rows);
+            out.extend(hits(&list.rows, &[Action::SkyStart, Action::SkyReset]));
+        }
+    }
+    Frame::new(t, c, out, title, top)
 }
 
 /// A stock flashing package written partition by partition, without fastboot.

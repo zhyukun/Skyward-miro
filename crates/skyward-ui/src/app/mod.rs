@@ -52,6 +52,7 @@ mod prefs;
 mod reboot;
 mod relabel;
 mod scroll;
+mod skydl;
 mod skyward;
 mod state;
 mod systems;
@@ -74,6 +75,7 @@ pub use partition::*;
 pub use prefs::*;
 pub use reboot::*;
 pub use relabel::*;
+pub use skydl::*;
 pub use skyward::*;
 pub use state::*;
 pub use systems::*;
@@ -418,6 +420,15 @@ pub enum Action {
     UpdateSkyward,
     /// Stop downloading the build.
     StopSkywardUpdate,
+
+    /// Take the file at the address typed on the download page.
+    SkyStart,
+    /// Stop taking it.
+    SkyStop,
+    /// Go back to the address, leaving how the last download ended.
+    SkyReset,
+    /// Take the download in the next number of pieces at once.
+    SkyPiecesNext,
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -625,6 +636,12 @@ pub enum Effect {
     /// [`App::skyward_ended`].
     UpdateSkyward(Build),
     StopSkywardUpdate,
+    /// Take the file at `url` into `path`, from the top of internal
+    /// storage, in `pieces` at once, telling how it goes with
+    /// [`App::sky_dl_progress`] and [`App::sky_dl_ended`].
+    SkyDownload { url: String, path: String, pieces: u64 },
+    /// Stop taking it.
+    StopSkyDownload,
     /// Merge the update that waits in the slot the phone runs from,
     /// telling how it goes with [`App::set_update`].
     Merge,

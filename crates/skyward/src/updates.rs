@@ -10,6 +10,7 @@ use skyward_net::download::{self, Damaged, Failure, NoRoom, Progress, Refused, S
 use skyward_net::github::{self, Build, Newest};
 use skyward_net::http::{self, Servers};
 use skyward_net::reach::{self, Reach};
+use skyward_net::segments;
 use skyward_net::release::{self, Installed, Release, Unanswered};
 use skyward_vab::Slot;
 use std::os::fd::RawFd;
@@ -47,6 +48,8 @@ pub enum Task {
     /// partitions of the slot that starts next and of any other slot that
     /// holds Skyward.
     UpdateSkyward { build: Build, codename: String, path: PathBuf },
+    /// Take the file at `url` into `path` whole, in `pieces` at once.
+    FetchFile { url: String, path: PathBuf, pieces: u64 },
 }
 
 pub enum Event {
@@ -56,6 +59,9 @@ pub enum Event {
     /// How far the download has come, and how fast it goes, in bytes a
     /// second.
     Progress(Progress, u64),
+    /// How far taking a file in pieces has come, and how fast it goes, in
+    /// bytes a second.
+    Piece(segments::Progress, u64),
     /// Skyward's build is written into the recovery partitions and read
     /// back: bytes so far, of all.
     Writing { done: u64, total: u64 },
@@ -64,6 +70,8 @@ pub enum Event {
 
 pub enum End {
     Downloaded,
+    /// The file taken from an address is whole, where it was asked to go.
+    Fetched,
     /// Skyward's build is in the recovery partitions of these slots.
     Updated(Vec<Slot>),
     Stopped,
@@ -183,6 +191,40 @@ impl Worker {
                         }
                         _ => {}
                     }
+                    tell(Event::Ended(end));
+                }
+                // A file from an address is nobody's package: no digest is
+                // known of it, and nothing is written into a partition; it
+                // only comes whole into internal storage.
+                Task::FetchFile { url, path, pieces } => {
+                    let a = http::agent(servers.clone());
+                    *using.lock().expect("the agent is not held by a thread that panicked") = Some(a.clone());
+                    let mut samples: Vec<(Instant, u64)> = Vec::new();
+                    let mut told = Instant::now() - PROGRESS_EVERY;
+                    let mut progress = |p: segments::Progress| {
+                        if let segments::Progress::Downloading { done, .. } = p {
+                            let now = Instant::now();
+                            samples.push((now, done));
+                            samples.retain(|(at, _)| now.duration_since(*at) <= RATE_OVER);
+                        }
+                        let rate = match (samples.first(), samples.last()) {
+                            (Some((t0, d0)), Some((t1, d1))) if t1 > t0 => ((d1 - d0) as f64 / t1.duration_since(*t0).as_secs_f64()) as u64,
+                            _ => 0,
+                        };
+                        if told.elapsed() >= PROGRESS_EVERY {
+                            told = Instant::now();
+                            tell(Event::Piece(p, rate));
+                        }
+                    };
+                    let end = match segments::fetch(&a, &url, &path, pieces, &stopping, &mut progress) {
+                        Ok(()) => End::Fetched,
+                        Err(e) if e.is::<skyward_net::Stopped>() || stopping.load(Ordering::Relaxed) => End::Stopped,
+                        Err(e) => match e.downcast_ref::<NoRoom>() {
+                            Some(room) => End::Failed(Failure::NoRoom { needed: room.needed, free: room.free }),
+                            None => End::Failed(Failure::Other(format!("{e:#}"))),
+                        },
+                    };
+                    let _ = skyward_sys::kmsg(&format!("taking a file into {}: {end:?}", path.display()));
                     tell(Event::Ended(end));
                 }
             }

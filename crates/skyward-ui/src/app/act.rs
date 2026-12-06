@@ -581,6 +581,52 @@ impl App {
                     return vec![Effect::StopSkywardUpdate];
                 }
             }
+            // An address has to say where over the network, and the file
+            // goes into storage, which opens first; nothing goes while
+            // another download does.
+            Action::SkyStart => {
+                let url = self.state.sky_url.trim().to_string();
+                if url.is_empty() {
+                    self.say(l.pick(SKYDL_NEED_ADDRESS), now);
+                    return Vec::new();
+                }
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    self.say(l.pick(SKYDL_BAD_ADDRESS), now);
+                    return Vec::new();
+                }
+                if self.state.sky_downloading() {
+                    self.say(l.pick(SKYDL_ALREADY), now);
+                    return Vec::new();
+                }
+                if !self.state.data.storage_open() {
+                    self.open(Screen::Decrypt);
+                    return self.arrive_at(Screen::Decrypt);
+                }
+                let name = name_of(&url);
+                self.state.sky_dl = Some(SkyDl { url: url.clone(), name: name.clone(), progress: None, rate: 0, outcome: None, stopping: false });
+                self.refresh();
+                return vec![Effect::SkyDownload {
+                    url,
+                    path: format!("{SKYDL_FOLDER}/{name}"),
+                    pieces: PIECES[self.state.sky_pieces],
+                }];
+            }
+            Action::SkyStop => {
+                let Some(job) = self.state.sky_dl.as_mut() else { return Vec::new() };
+                if job.outcome.is_none() && !job.stopping {
+                    job.stopping = true;
+                    self.refresh();
+                    return vec![Effect::StopSkyDownload];
+                }
+            }
+            Action::SkyReset => {
+                self.state.sky_dl = None;
+                self.refresh();
+            }
+            Action::SkyPiecesNext => {
+                self.state.sky_pieces = (self.state.sky_pieces + 1) % PIECES.len();
+                self.refresh();
+            }
             Action::Unavailable(text) => self.say(text, now),
         }
         Vec::new()
@@ -592,6 +638,7 @@ impl App {
             Screen::Search => &mut self.state.search,
             Screen::Decrypt => &mut self.state.code,
             Screen::Rename => &mut self.state.new_name,
+            Screen::SkyDownload => &mut self.state.sky_url,
             Screen::WlanPassword => &mut self.state.password,
             Screen::WlanAdd => {
                 let a = self.state.adding.as_mut().expect("the page adds a network");
@@ -658,6 +705,7 @@ impl App {
                 // A password the network's protection cannot take is turned
                 // down here; one it can goes, and the WLAN page shows how
                 // joining goes.
+                Screen::SkyDownload => return self.act(Action::SkyStart, now),
                 Screen::WlanPassword => {
                     let network = self.state.joining.clone().expect("the password page is for a network");
                     match refused(l, network.security, &self.state.password) {

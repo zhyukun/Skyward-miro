@@ -187,6 +187,12 @@ pub struct State {
     pub skyward_source: RepoSource,
     /// Updating Skyward, or how that last ended.
     pub skyward_job: Option<SkywardJob>,
+    /// What is typed as the address to take a file from.
+    pub sky_url: String,
+    /// Which of [`PIECES`] the download is taken in at once.
+    pub sky_pieces: usize,
+    /// Taking a file from that address, or how that last ended.
+    pub sky_dl: Option<SkyDl>,
     /// How fast data went over the network joined in the last second.
     pub traffic: Traffic,
 }
@@ -276,6 +282,9 @@ impl Default for State {
             skyward_check: SkywardCheck::Idle,
             skyward_source: RepoSource::Fork,
             skyward_job: None,
+            sky_url: String::new(),
+            sky_pieces: 2,
+            sky_dl: None,
             traffic: Traffic::default(),
         }
     }
