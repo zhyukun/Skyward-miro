@@ -627,6 +627,30 @@ impl App {
                 self.state.sky_pieces = (self.state.sky_pieces + 1) % PIECES.len();
                 self.refresh();
             }
+            // The page answers the computers around from internal storage,
+            // over the network joined; without either there is nothing to
+            // serve.
+            Action::ShareStart => {
+                if self.state.share.is_some() {
+                    return Vec::new();
+                }
+                if !self.state.share_online() {
+                    self.say(l.pick(SHARE_NEED_NETWORK), now);
+                    return Vec::new();
+                }
+                if !self.state.data.storage_open() {
+                    self.open(Screen::Decrypt);
+                    return self.arrive_at(Screen::Decrypt);
+                }
+                return vec![Effect::ShareStart];
+            }
+            Action::ShareStop => {
+                if self.state.share.is_some() {
+                    self.state.share = None;
+                    self.refresh();
+                    return vec![Effect::ShareStop];
+                }
+            }
             Action::Unavailable(text) => self.say(text, now),
         }
         Vec::new()

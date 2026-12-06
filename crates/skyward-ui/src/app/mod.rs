@@ -54,6 +54,7 @@ mod relabel;
 mod scroll;
 mod skydl;
 mod skyward;
+mod skyshare;
 mod state;
 mod systems;
 mod terminal;
@@ -77,6 +78,7 @@ pub use reboot::*;
 pub use relabel::*;
 pub use skydl::*;
 pub use skyward::*;
+pub use skyshare::*;
 pub use state::*;
 pub use systems::*;
 pub use terminal::*;
@@ -429,6 +431,10 @@ pub enum Action {
     SkyReset,
     /// Take the download in the next number of pieces at once.
     SkyPiecesNext,
+    /// Serve the page the files are shared on.
+    ShareStart,
+    /// Stop serving it.
+    ShareStop,
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -642,6 +648,11 @@ pub enum Effect {
     SkyDownload { url: String, path: String, pieces: u64 },
     /// Stop taking it.
     StopSkyDownload,
+    /// Serve `folder`, under internal storage, on a port a browser around
+    /// can open; [`App::share_opened`] tells the port.
+    ShareStart,
+    /// Stop serving it.
+    ShareStop,
     /// Merge the update that waits in the slot the phone runs from,
     /// telling how it goes with [`App::set_update`].
     Merge,

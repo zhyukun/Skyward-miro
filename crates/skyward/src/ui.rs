@@ -30,6 +30,7 @@ use skyward_block::usb::{self, Drive};
 use skyward_net::download::{self, Failure};
 use skyward_net::http::Servers;
 use skyward_net::release::{Installed, Release, Unanswered};
+use skyward_net::share;
 use skyward_net::wlan::{Power as WlanPower, Stage as Joining, Wlan};
 use skyward_sys::sleep::{Sleeper, Slept};
 use skyward_sys::uevent;
@@ -37,7 +38,7 @@ use skyward_systems::Who;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartRow, PartStop, Place,
-    RenameRefused, Screen, Shot, SkyDlEnd, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
+    RenameRefused, Screen, Shot, SkyDlEnd, SHARE_FAILED, SHARE_FOLDER, SHARE_PORT, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
     INSTALL_UNFINISHED, USB_DRIVE,
 };
 use skyward_ui::settings::Keeper;
@@ -49,6 +50,7 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1227,6 +1229,8 @@ struct Pages<'a> {
     skyward_updater: Option<updates::Worker>,
     /// Taking a file from an address into internal storage.
     sky_downloader: Option<updates::Worker>,
+    /// Serving the page the files are shared on: set to stop it.
+    share: Option<Arc<AtomicBool>>,
     /// The terminal page's shell, from when the page first asks for one.
     shell: Option<pty::Shell>,
     /// The USB drive plugged in, looked for each second.
@@ -1435,6 +1439,7 @@ impl<'a> Pages<'a> {
             skyward_checker: None,
             skyward_updater: None,
             sky_downloader: None,
+            share: None,
             shell: None,
             plugged: None,
             seen: None,
@@ -2686,6 +2691,8 @@ impl Pages<'_> {
             Effect::StopSkywardUpdate => self.skyward_updater.as_ref().context("Skyward is not being updated")?.stop(),
             Effect::SkyDownload { url, path, pieces } => self.sky_download(url, path, pieces)?,
             Effect::StopSkyDownload => self.sky_downloader.as_ref().context("no file is being taken from an address")?.stop(),
+            Effect::ShareStart => self.share_files(now)?,
+            Effect::ShareStop => self.stop_sharing(),
             // Logs that cannot be saved are the page's to report;
             // the recovery carries on.
             Effect::ExportLogs { recovery, kernel, storage } => {
@@ -3024,6 +3031,44 @@ impl Pages<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Serve the page the files are shared on, from internal storage, to
+    /// the phones and computers around; the browser needs nothing
+    /// installed.
+    fn share_files(&mut self, now: u64) -> Result<()> {
+        ensure!(self.share.is_none(), "files are being shared already");
+        let root = Path::new(skyward_crypto::data::SDCARD).join(SHARE_FOLDER);
+        let opened = share::Server::open(root, SHARE_PORT).and_then(|server| Ok((server.port()?, server)));
+        match opened {
+            Ok((port, server)) => {
+                let stop = Arc::new(AtomicBool::new(false));
+                let stopping = stop.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = server.serve(&stopping) {
+                        let _ = skyward_sys::kmsg(&format!("sharing files on port {port}: {e:#}"));
+                    }
+                });
+                self.share = Some(stop);
+                skyward_sys::kmsg(&format!("sharing files on port {port}"))?;
+                self.app.share_opened(port);
+            }
+            Err(e) => {
+                skyward_sys::kmsg(&format!("sharing files: {e:#}"))?;
+                let why = self.app.state.lang.pick(SHARE_FAILED);
+                self.app.share_failed(why, now);
+            }
+        }
+        Ok(())
+    }
+
+    /// Stop serving the page the files are shared on: the address answers
+    /// no more.
+    fn stop_sharing(&mut self) {
+        if let Some(stop) = self.share.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.app.share_stopped();
     }
 
     /// Take the file at `url` into `path`, under internal storage, in

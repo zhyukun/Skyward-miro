@@ -1,11 +1,4 @@
-use crate::app::{
-    Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
-    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Rows, Screen,
-    RepoSource, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe, ADDABLE,
-    BACKUP_PARTS, DATA_ERASED, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, SCREEN_OFF, TARGETS, TIME_ZONES, USB_DRIVE_UNREADABLE,
-    USB_DRIVE_WANTED, WIPES, installs, starting,
-};
-use crate::app::{PIECES, SKYDL_ADDRESS, SKYDL_AGAIN, SKYDL_DONE, SKYDL_FOLDER, SKYDL_GETTING, SKYDL_HINT, SKYDL_PIECE_ONE, SKYDL_PIECES, SKYDL_RESET, SKYDL_SAVE_TO, SKYDL_START, SKYDL_STOP, SKYDL_STOPPING, SKYDL_STOPPED, SkyDlEnd, SkyProgress};
+use crate::app::{ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, DATA_ERASED, DATA_PARTITION, DOWNLOADS, Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, PIECES, Pick, Place, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS, SHARE_FOLDER, SHARE_HEADING, SHARE_HINT, SHARE_JOIN_WLAN, SHARE_NEED_NETWORK, SHARE_OFF_NETWORK, SHARE_ON_HINT, SHARE_SAVE_TO, SHARE_START, SHARE_STOP, SKYDL_ADDRESS, SKYDL_AGAIN, SKYDL_DONE, SKYDL_FOLDER, SKYDL_GETTING, SKYDL_HINT, SKYDL_PIECES, SKYDL_PIECE_ONE, SKYDL_RESET, SKYDL_SAVE_TO, SKYDL_START, SKYDL_STOP, SKYDL_STOPPED, SKYDL_STOPPING, Screen, SkyDlEnd, SkyProgress, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, TARGETS, TIME_ZONES, Target, USB_DRIVE_UNREADABLE, USB_DRIVE_WANTED, UsbDrive, UsbLink, WIPES, Wipe, installs, starting};
 use crate::canvas::Canvas;
 use crate::color::Rgba;
 use crate::editor;
@@ -2401,16 +2394,40 @@ pub fn partition_info(cx: &Ctx) -> Frame {
 }
 
 /// Files exchanged with the phones and computers around, by LocalSend.
+/// Files shared over a browser with the computers around: the address to
+/// open, the folder they go into, and whether the page is served.
 pub fn sky_send(cx: &Ctx) -> Frame {
-    tool_page(
-        cx,
-        SKY_SEND,
-        [
-            "和身边的手机、电脑互传文件，兼容 LocalSend 的各家客户端；这台设备的名字默认按机型代号，右上角可以改。另有一页让人用浏览器直接收发，对方什么都不用装。",
-            "和身邊的手機、電腦互傳檔案，相容 LocalSend 的各家客戶端；這台裝置的名字預設按機型代號，右上角可以改。另有一頁讓人用瀏覽器直接收發，對方什麼都不用裝。",
-            "Files exchanged with the phones and computers around, as LocalSend's clients do; this device's name starts as the phone's codename and is changed under the gear. A second page lets anyone send and take files with a plain browser, nothing installed.",
-        ],
-    )
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(SKY_SEND);
+    let top = m.content_top;
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let y = widgets::section_first(&mut c, t, f, top, l.pick(SHARE_HEADING));
+    let shown = s.share_at().unwrap_or_else(|| l.pick(SHARE_OFF_NETWORK).to_string());
+    let folder = tr!(l, "内部存储/{SHARE_FOLDER}", "內部儲存/{SHARE_FOLDER}", "Internal storage/{SHARE_FOLDER}");
+    let y = widgets::info_card(&mut c, t, f, y, &[(l.pick(SHARE_ADDRESS), shown)]);
+    match &s.share {
+        Some(_) => {
+            let rows = [Row::new(l.pick(SHARE_STOP))];
+            let list = widgets::list(&mut c, t, f, y + m.card_gap, &rows);
+            out.extend(hits(&list.rows, &[Action::ShareStop]));
+            widgets::footnote(&mut c, t, f, list.bottom, l.pick(SHARE_ON_HINT));
+        }
+        None => {
+            let online = s.share_online();
+            let rows = [
+                Row::new(l.pick(SHARE_SAVE_TO)).trail(Trail::Value(folder.as_str())),
+                Row::new(l.pick(if online { SHARE_START } else { SHARE_JOIN_WLAN })),
+            ];
+            let list = widgets::list(&mut c, t, f, y + m.card_gap, &rows);
+            let start = if online { Action::ShareStart } else { Action::Open(Screen::Wlan) };
+            out.extend(hits(&list.rows[1..], &[start]));
+            let hint = if online { l.pick(SHARE_HINT) } else { l.pick(SHARE_NEED_NETWORK) };
+            widgets::footnote(&mut c, t, f, list.bottom, hint);
+        }
+    }
+    Frame::new(t, c, out, title, top)
 }
 
 /// Taking a file from an address on the network, in pieces at once: the

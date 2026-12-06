@@ -193,6 +193,8 @@ pub struct State {
     pub sky_pieces: usize,
     /// Taking a file from that address, or how that last ended.
     pub sky_dl: Option<SkyDl>,
+    /// The page the files are shared on, where it is served.
+    pub share: Option<SkyShare>,
     /// How fast data went over the network joined in the last second.
     pub traffic: Traffic,
 }
@@ -285,6 +287,7 @@ impl Default for State {
             sky_url: String::new(),
             sky_pieces: 2,
             sky_dl: None,
+            share: None,
             traffic: Traffic::default(),
         }
     }
