@@ -25,6 +25,7 @@ const RED: Rgba = Rgba::rgb(0xfa, 0x38, 0x2e);
 pub const BROWSER_MIN: Text = own("浏览器 · 极简", "瀏覽器 · 極簡", "Browser · Minimal");
 pub const BROWSER_READER: Text = own("浏览器 · 阅读", "瀏覽器 · 閱讀", "Browser · Reader");
 pub const BROWSER_TABS: Text = own("浏览器 · 多标签", "瀏覽器 · 多分頁", "Browser · Tabs");
+pub const BROWSER_LISTS: Text = own("浏览器 · 书签与历史", "瀏覽器 · 書籤與歷史", "Browser · Bookmarks and history");
 pub const FILES_TWIN: Text = own("文件管理 · 双栏", "檔案管理 · 雙欄", "Files · Two panes");
 pub const FILES_LIST: Text = own("文件管理 · 单栏", "檔案管理 · 單欄", "Files · One list");
 pub const FILES_GRID: Text = own("文件管理 · 网格", "檔案管理 · 網格", "Files · Grid");

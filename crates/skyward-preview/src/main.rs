@@ -11,8 +11,10 @@ use skyward_net::wlan::{Bands, Joined, Link, Network, Power, Stage as Joining, T
 use skyward_systems::{Named, Other, Overview, Who};
 use skyward_ui::app::{
     Action, Adding, App, Asked, BackupAt, BackupEnd, BackupEntry, BackupJob, BackupRefusal, Choice, Clip, Damage, Data, DownloadEnd,
-    DownloadJob, EraseStop, Field, FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Have, Held, Install, ItemEnd, JobEnd, Key, Keys,
-    MountFailure, MountRow, MassDisk, Part, PartKind, PartStop, Pick, Place, Region, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, State,
+    DlTask, DownloadJob, EraseStop, Field, FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Have, Held, Install, ItemEnd, JobEnd, Key,
+    Keys,
+    MountFailure, MountRow, MassDisk, Part, PartKind, PartStop, Pick, Place, Region, Screen, SkyDlEnd, SkyProgress, SkywardEnd, SkywardJob,
+    SkywardStage, Source, State,
     SystemChoice, SystemsWork, TermEnd, Touch, UsbDrive, UsbLink, SCREEN_OFF, listed,
 };
 use skyward_ui::canvas::Drawn;
@@ -437,7 +439,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 196] = [
+    let pages: [PageShot; 200] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1071,6 +1073,52 @@ fn main() -> Result<()> {
         }),
         ("206-take-files-grid-light", Screen::FilesGrid, false, &|app| {
             app.set_files("/sdcard/Download".into(), Ok(sample_download()), LISTED);
+        }),
+        ("230-take-browser-lists-light", Screen::BrowserLists, false, &|app| {
+            app.state.browser.bookmarks = vec![
+                "https://www.zhihu.com/".into(),
+                "https://bbs.gfan.com/".into(),
+                "https://example.com/a/very/long/address/that/folds".into(),
+            ];
+            app.state.browser.history = vec!["https://www.bing.com/".into(), "https://example.com/".into()];
+        }),
+        ("233-take-browser-min-dark-addressed", Screen::BrowserMin, true, &|app| {
+            app.state.browser.url = "https://bbs.gfan.com/forum-2-1.html".into();
+        }),
+        ("231-take-browser-history-light", Screen::BrowserLists, false, &|app| {
+            app.state.lists = 1;
+            app.state.browser.history = vec![
+                "https://example.com/".into(),
+                "https://www.bing.com/".into(),
+                "https://bbs.gfan.com/".into(),
+            ];
+        }),
+        ("232-take-browser-downloads-dark", Screen::BrowserLists, true, &|app| {
+            app.state.lists = 2;
+            app.state.dl.tasks = vec![
+                DlTask {
+                    id: 1,
+                    url: "https://example.com/rom.zip".into(),
+                    name: "rom.zip".into(),
+                    pieces: 8,
+                    progress: Some(SkyProgress::Downloading { done: 3_260_000, total: 12_900_000 }),
+                    rate: 1_840_000,
+                    end: None,
+                    stopping: false,
+                    running: true,
+                },
+                DlTask {
+                    id: 2,
+                    url: "https://example.com/a/very/long/address/that/folds/package.apk".into(),
+                    name: "package.apk".into(),
+                    pieces: 4,
+                    progress: Some(SkyProgress::Downloading { done: 512_000, total: 512_000 }),
+                    rate: 0,
+                    end: Some(SkyDlEnd::Done),
+                    stopping: false,
+                    running: false,
+                },
+            ];
         }),
         ("207-take-toolbox-light", Screen::Toolbox, false, &|_| {}),
         ("208-take-toolbox-dark", Screen::Toolbox, true, &|_| {}),

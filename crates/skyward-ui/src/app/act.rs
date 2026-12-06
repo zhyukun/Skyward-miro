@@ -795,6 +795,41 @@ impl App {
                 self.refresh();
                 return Vec::new();
             }
+            // The browser's three lists: the one tapped shows.
+            Action::ListsTab(k) => {
+                if k < 3 && k != self.state.lists {
+                    self.state.lists = k;
+                    self.refresh();
+                }
+                return Vec::new();
+            }
+            Action::BookmarkAdd => {
+                let kept = self.state.browser.bookmark();
+                self.refresh();
+                self.say(l.pick(if kept { BROWSE_BOOKMARKED } else { BROWSE_BOOKMARKED_ALREADY }), now);
+                return Vec::new();
+            }
+            Action::BookmarkOpen(i) => {
+                let Some(url) = self.state.browser.bookmarks.get(i).cloned() else { return Vec::new() };
+                if !self.state.share_online() {
+                    self.say(l.pick(BROWSE_NEED_NETWORK), now);
+                    return Vec::new();
+                }
+                return self.browse_to(url);
+            }
+            Action::BookmarkDrop(i) => {
+                if i < self.state.browser.bookmarks.len() {
+                    self.state.browser.bookmarks.remove(i);
+                    self.refresh();
+                }
+                return Vec::new();
+            }
+            Action::HistoryClear => {
+                self.state.browser.history.clear();
+                self.refresh();
+                self.say(l.pick(BROWSE_HISTORY_CLEARED), now);
+                return Vec::new();
+            }
             Action::MassPick(k) => {
                 let mass = &mut self.state.mass;
                 if let Some(Ok(disks)) = &mass.disks {

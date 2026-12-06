@@ -17,11 +17,23 @@ pub struct Browser {
     pub opening: bool,
     /// The addresses a page was read at, oldest first.
     pub history: Vec<String>,
+    /// The addresses kept to open again, the last one first.
+    pub bookmarks: Vec<String>,
 }
 
 impl Browser {
     pub fn new() -> Browser {
-        Browser { url: String::new(), page: None, opening: false, history: Vec::new() }
+        Browser { url: String::new(), page: None, opening: false, history: Vec::new(), bookmarks: Vec::new() }
+    }
+
+    /// Keep the address the bar shows, once: whether it was kept now.
+    pub fn bookmark(&mut self) -> bool {
+        let url = self.url.trim().to_string();
+        if url.is_empty() || self.bookmarks.iter().any(|kept| *kept == url) {
+            return false;
+        }
+        self.bookmarks.insert(0, url);
+        true
     }
 
     /// The page shown, once one is read.
@@ -84,6 +96,20 @@ pub const BROWSE_NEED_NETWORK: Text = own("先连上 Wi-Fi 才能打开网页", 
 pub const BROWSE_TABS_EMPTY: Text = own("还没有打开过页面。", "還沒有開啟過頁面。", "No page has been opened yet.");
 pub const BROWSE_READING: Text = own("正文", "正文", "The page");
 pub const BROWSE_OPEN_READER: Text = own("在阅读页看全文和链接", "在閱讀頁看全文和連結", "Read it all, and its links");
+pub const BROWSE_BOOKMARKS: Text = own("书签", "書籤", "Bookmarks");
+pub const BROWSE_HISTORY: Text = own("历史", "歷史", "History");
+pub const BROWSE_DOWNLOADS: Text = own("下载", "下載", "Downloads");
+pub const BROWSE_ADD_BOOKMARK: Text = own("添加书签", "新增書籤", "Add bookmark");
+pub const BROWSE_KEEP: Text = own("书签、历史与下载", "書籤、歷史與下載", "Bookmarks, history and downloads");
+pub const BROWSE_DROP: Text = own("移除", "移除", "Remove");
+pub const BROWSE_BOOKMARKS_EMPTY: Text = own("还没有书签：读到一页时点「添加书签」，它就在这里。", "還沒有書籤：讀到一頁時點「新增書籤」，它就在這裡。", "No bookmarks yet: a page open, tap Add bookmark, and it is kept here.");
+pub const BROWSE_HISTORY_EMPTY: Text = own("还没有读过网页。", "還沒有讀過網頁。", "No page has been read yet.");
+pub const BROWSE_CLEAR_HISTORY: Text = own("清除历史", "清除歷史", "Clear history");
+pub const BROWSE_DOWNLOADS_EMPTY: Text = own("还没有下载任务。", "還沒有下載任務。", "No downloads yet.");
+pub const BROWSE_TO_DOWNLOADS: Text = own("打开 SkyDownload", "開啟 SkyDownload", "Open SkyDownload");
+pub const BROWSE_BOOKMARKED: Text = own("已加入书签", "已加入書籤", "Bookmarked");
+pub const BROWSE_BOOKMARKED_ALREADY: Text = own("已在书签中", "已在書籤中", "Already bookmarked");
+pub const BROWSE_HISTORY_CLEARED: Text = own("历史已清除", "歷史已清除", "History cleared");
 
 #[cfg(test)]
 mod tests {
@@ -154,6 +180,53 @@ mod tests {
         app.open(Screen::FileInfo);
         assert_eq!(tap(&mut app, &f, &i, Action::ClipCopy), vec![Effect::ClipWrite("/sdcard/note.txt".into())]);
         assert_eq!(app.state.clipboard, "/sdcard/note.txt");
+    }
+
+    #[test]
+    fn a_bookmark_is_kept_once_and_dropped_where_it_is_shown() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserMin, W, H, PPD);
+        app.state.browser.url = "http://example.com/a".into();
+        app.refresh();
+        tap(&mut app, &f, &i, Action::BookmarkAdd);
+        assert_eq!(app.state.browser.bookmarks, ["http://example.com/a"]);
+        tap(&mut app, &f, &i, Action::BookmarkAdd);
+        assert_eq!(app.state.browser.bookmarks.len(), 1, "kept once, however often it is added");
+        app.open(Screen::BrowserLists);
+        tap(&mut app, &f, &i, Action::BookmarkDrop(0));
+        assert!(app.state.browser.bookmarks.is_empty(), "the bookmark dropped is gone");
+    }
+
+    #[test]
+    fn the_three_lists_are_a_tab_apart_and_all_history_goes_at_once() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserLists, W, H, PPD);
+        app.state.browser.history = vec!["http://a.example".into(), "http://b.example".into()];
+        app.refresh();
+        tap(&mut app, &f, &i, Action::ListsTab(1));
+        assert_eq!(app.state.lists, 1, "the history tab shows");
+        tap(&mut app, &f, &i, Action::HistoryClear);
+        assert!(app.state.browser.history.is_empty(), "every page read before goes");
+    }
+
+    #[test]
+    fn the_downloads_list_shows_what_sky_download_holds() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserLists, W, H, PPD);
+        app.state.lists = 2;
+        app.state.dl.tasks.push(DlTask {
+            id: 1,
+            url: "http://example.com/a.zip".into(),
+            name: "a.zip".into(),
+            pieces: 4,
+            progress: None,
+            rate: 0,
+            end: None,
+            stopping: false,
+            running: false,
+        });
+        let frame = app.frame(&f, &i);
+        assert!(frame.hits.iter().any(|h| h.action == Action::Open(Screen::SkyDownload)), "a task opens SkyDownload");
     }
 
     #[test]

@@ -1,6 +1,8 @@
 use crate::app::{
-    ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, BROWSE_EMPTY, BROWSE_HINT, BROWSE_LINKS, BROWSE_LOADING,
-    BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING, BROWSE_TABS_EMPTY, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
+    ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, BROWSE_ADD_BOOKMARK, BROWSE_BOOKMARKS, BROWSE_BOOKMARKS_EMPTY,
+    BROWSE_CLEAR_HISTORY, BROWSE_DOWNLOADS, BROWSE_DOWNLOADS_EMPTY, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
+    BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
+    BROWSE_TABS_EMPTY, BROWSE_TO_DOWNLOADS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
     SHARE_FOLDER, SHARE_HEADING, SHARE_HINT, SHARE_NEED_NETWORK, SHARE_ON_HINT, SHARE_SAVE_TO, SHARE_START,
@@ -120,6 +122,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserMin => browser_min(cx),
         Screen::BrowserReader => browser_reader(cx),
         Screen::BrowserTabs => browser_tabs(cx),
+        Screen::BrowserLists => browser_lists(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2220,13 +2223,16 @@ pub fn browser_min(cx: &Ctx) -> Frame {
     let room = m.h as f32 - widgets::keyboard_height(t) - m.dp(24.0);
     let mut y = top + m.dp(4.0);
     // The address it holds is kept where another page can be pasted with
-    // it: here, or into a download.
+    // it: here, or into a download; and the page itself, to come back to.
     if !s.browser.url.trim().is_empty() && !s.browser.opening {
-        let row = [Row::new(l.pick(own("复制地址", "複製地址", "Copy address")))];
-        let list = widgets::list(&mut c, t, f, y, &row);
-        out.extend(hits(&list.rows, &[Action::ClipCopy]));
+        let rows = [Row::new(l.pick(BROWSE_ADD_BOOKMARK)), Row::new(l.pick(own("复制地址", "複製地址", "Copy address")))];
+        let list = widgets::list(&mut c, t, f, y, &rows);
+        out.extend(hits(&list.rows, &[Action::BookmarkAdd, Action::ClipCopy]));
         y = list.bottom + m.dp(8.0);
     }
+    let kept = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(BROWSE_KEEP))]);
+    out.push(Hit { rect: kept.rows[0], action: Action::Open(Screen::BrowserLists) });
+    y = kept.bottom + m.dp(8.0);
     if s.browser.opening {
         widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_LOADING));
     } else if let Some(why) = s.browser.failed() {
@@ -2304,6 +2310,117 @@ pub fn browser_tabs(cx: &Ctx) -> Frame {
     let (canvas, hits) = browse_dock(t, f, s, Screen::BrowserTabs);
     frame.dock = Some(Dock { canvas, hits });
     frame
+}
+
+/// The addresses kept, the pages read before, and the files being taken:
+/// three lists a tab apart, under the bar the browser shares.
+pub fn browser_lists(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(crate::proto::BROWSER_LISTS);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let (top, _) = browse_bar(&mut c, t, f, l, s, &mut out);
+    let names = [l.pick(BROWSE_BOOKMARKS), l.pick(BROWSE_HISTORY), l.pick(BROWSE_DOWNLOADS)];
+    for (k, rect) in browse_segments(&mut c, t, f, top + m.dp(6.0), &names, s.lists).iter().enumerate() {
+        out.push(Hit { rect: *rect, action: Action::ListsTab(k) });
+    }
+    let mut y = top + m.dp(6.0) + m.dp(44.0) + m.dp(10.0);
+    match s.lists {
+        // The addresses kept: one opens, its «移除» drops it.
+        0 if s.browser.bookmarks.is_empty() => y = widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_BOOKMARKS_EMPTY)),
+        0 => {
+            let drop = l.pick(BROWSE_DROP);
+            let rows: Vec<Row> = s.browser.bookmarks.iter().map(|url| Row::new(url.as_str()).trail(Trail::Text(drop))).collect();
+            let list = widgets::list(&mut c, t, f, y, &rows);
+            for (k, rect) in list.rows.iter().enumerate() {
+                let room = m.dp(72.0);
+                out.push(Hit { rect: Rect { w: (rect.w - room).max(m.dp(40.0)), ..*rect }, action: Action::BookmarkOpen(k) });
+                out.push(Hit { rect: Rect { x: rect.x + rect.w - room, w: room, ..*rect }, action: Action::BookmarkDrop(k) });
+            }
+            y = list.bottom;
+        }
+        // The pages read before: one opens again, and all go at once.
+        1 if s.browser.history.is_empty() => y = widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_HISTORY_EMPTY)),
+        1 => {
+            let rows: Vec<Row> = s.browser.history.iter().rev().map(|url| Row::new(url.as_str()).icon(BLUE, Icon::Globe)).collect();
+            let list = widgets::list(&mut c, t, f, y, &rows);
+            for (k, rect) in list.rows.iter().enumerate() {
+                out.push(Hit { rect: *rect, action: Action::BrowsePage(k) });
+            }
+            let clear = widgets::list(&mut c, t, f, list.bottom + m.dp(10.0), &[Row::new(l.pick(BROWSE_CLEAR_HISTORY)).tint(t.pal.danger)]);
+            out.push(Hit { rect: clear.rows[0], action: Action::HistoryClear });
+            y = clear.bottom;
+        }
+        // The files being taken, as SkyDownload shows them.
+        _ => {
+            y = match s.dl.tasks.is_empty() {
+                true => widgets::footnote(&mut c, t, f, y, l.pick(BROWSE_DOWNLOADS_EMPTY)),
+                false => {
+                    // How far each has come, on the right where the stock
+                    // download page keeps it, and where it comes from under
+                    // the name.
+                    let percents: Vec<Option<String>> = s
+                        .dl
+                        .tasks
+                        .iter()
+                        .map(|task| match task.progress {
+                            Some(crate::app::SkyProgress::Downloading { done, total }) if total > 0 => {
+                                Some(format!("{:.0}%", done as f64 * 100.0 / total as f64))
+                            }
+                            Some(_) => Some("100%".to_string()),
+                            None => None,
+                        })
+                        .collect();
+                    let rows: Vec<Row> = s
+                        .dl
+                        .tasks
+                        .iter()
+                        .zip(&percents)
+                        .map(|(task, percent)| {
+                            let row = Row::new(task.name.as_str()).subtitle(task.url.as_str());
+                            match percent {
+                                Some(percent) => row.trail(Trail::Value(percent.as_str())),
+                                None => row.trail(Trail::Arrow),
+                            }
+                        })
+                        .collect();
+                    let list = widgets::list(&mut c, t, f, y, &rows);
+                    for (k, rect) in list.rows.iter().enumerate() {
+                        out.push(Hit { rect: *rect, action: Action::Open(Screen::SkyDownload) });
+                        debug_assert!(s.dl.task(k).is_some());
+                    }
+                    list.bottom
+                }
+            };
+            let open = widgets::list(&mut c, t, f, y + m.dp(10.0), &[Row::new(l.pick(BROWSE_TO_DOWNLOADS))]);
+            out.push(Hit { rect: open.rows[0], action: Action::Open(Screen::SkyDownload) });
+            y = open.bottom;
+        }
+    }
+    let c = fit(c, t, y + m.dp(16.0));
+    Frame { back: false, header: false, ..Frame::new(t, c, out, title, top) }
+}
+
+/// The lists as one track of equal cells, the one shown lifted out of it in
+/// the accent. Returns each cell's rect.
+fn browse_segments(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, names: &[&str], chosen: usize) -> Vec<Rect> {
+    let m = &t.m;
+    let (x, w, h) = (m.margin, m.w as f32 - m.margin * 2.0, m.dp(44.0));
+    c.fill_round_rect(x, y, w, h, h / 2.0, t.pal.track);
+    let cell = w / names.len() as f32;
+    let pad = m.dp(3.0);
+    let mut rects = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let at = Rect::new(x + cell * i as f32 + pad, y + pad, cell - pad * 2.0, h - pad * 2.0);
+        let (ink, plate) = if i == chosen { (t.pal.accent, Some(t.pal.popup)) } else { (t.pal.subtitle, None) };
+        if let Some(plate) = plate {
+            c.fill_round_rect(at.x, at.y, at.w, at.h, at.h / 2.0, plate);
+        }
+        c.text_vc(&f.label, name, at.x + at.w / 2.0, at.y + at.h / 2.0, m.dp(15.0), ink, Some(at.w));
+        rects.push(Rect::new(x + cell * i as f32, y, cell, h));
+    }
+    rects
 }
 
 /// What the page at the address says: its title, its lines, and the links on

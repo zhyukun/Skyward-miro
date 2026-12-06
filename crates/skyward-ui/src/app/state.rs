@@ -55,6 +55,9 @@ pub struct State {
     /// What the recovery keeps to paste: the address of a page copied, or
     /// the path of an entry copied, in the file of its own on /metadata.
     pub clipboard: String,
+    /// Which of the browser's three lists shows: the bookmarks, the pages
+    /// read before, and the downloads.
+    pub lists: usize,
     /// The language was chosen on the language page, now or at an earlier
     /// start, where otherwise it is the one the system names.
     pub language_chosen: bool,
@@ -294,6 +297,7 @@ impl Default for State {
     fn default() -> Self {
         State {
             clipboard: String::new(),
+            lists: 0,
             lang: Lang::Hans,
             language_chosen: false,
             dark: false,

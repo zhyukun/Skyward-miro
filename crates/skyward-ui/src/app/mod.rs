@@ -227,6 +227,8 @@ pub enum Screen {
     BrowserReader,
     /// The browser laid out as Fulguris lays one out.
     BrowserTabs,
+    /// The browser's bookmarks, the pages read before, and the downloads.
+    BrowserLists,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
     SkyExplorer,
@@ -526,6 +528,17 @@ pub enum Action {
     ClipCopy,
     /// Put what the clipboard holds into the field being typed into.
     ClipPaste,
+    /// Show one of the browser's lists: the bookmarks, the pages read
+    /// before, or the downloads.
+    ListsTab(usize),
+    /// Keep the address the bar shows as a bookmark.
+    BookmarkAdd,
+    /// Open the bookmark at this place in the list.
+    BookmarkOpen(usize),
+    /// Drop the bookmark at this place in the list.
+    BookmarkDrop(usize),
+    /// Forget the pages read before.
+    HistoryClear,
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),
