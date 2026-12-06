@@ -106,8 +106,10 @@ impl App {
                 if let Some(up) = self.state.files.up() {
                     return vec![Effect::ReadDir(up)];
                 }
-                // Leaving the file manager puts a picked entry down.
+                // Leaving the file manager puts a picked entry down, and
+                // stops the folder from being named.
                 self.state.clip = None;
+                self.state.picking_folder = false;
             }
             Screen::Choose(place) => {
                 if let Some(up) = self.state.folder(Screen::Choose(place)).up() {

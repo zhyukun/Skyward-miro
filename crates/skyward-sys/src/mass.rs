@@ -158,6 +158,9 @@ fn take_back() -> Result<()> {
     back?;
     unbound?;
     closed?;
+    // The partitions the handing over took down are mounted again, so the
+    // recovery keeps working without a restart.
+    remount_taken();
     cleared
 }
 
@@ -232,33 +235,85 @@ fn controller() -> Result<String> {
     bail!("this phone's port names no controller")
 }
 
+/// A mount taken down to let a disk go, put back once the disks are back.
+struct Taken {
+    source: String,
+    point: String,
+    fstype: String,
+    options: String,
+}
+
+/// The mounts this run took down, in the order they were taken down.
+static TAKEN: std::sync::Mutex<Vec<Taken>> = std::sync::Mutex::new(Vec::new());
+
 /// Take down every mount whose device is in `disk`, longest path first, so
-/// that a mount inside another goes before the one holding it.
+/// that a mount inside another goes before the one holding it. What was
+/// taken down is kept, to be put back when the disk is.
 fn unmount_disk(disk: &str) -> Result<()> {
     let mounts = fs::read_to_string("/proc/mounts").context("read /proc/mounts")?;
-    let mut points = Vec::new();
+    let mut taken = Vec::new();
     for line in mounts.lines() {
         let mut fields = line.split_whitespace();
         let (source, point) = (fields.next().unwrap_or_default(), fields.next().unwrap_or_default());
+        let (fstype, options) = (fields.next().unwrap_or_default(), fields.next().unwrap_or_default());
         if source.is_empty() || point.is_empty() || !source.starts_with("/dev/block/") {
             continue;
         }
         let node = source.rsplit('/').next().unwrap_or_default();
         if is_partition(disk, node) || (node.starts_with("dm-") && mapped_from(node, disk)) {
-            points.push(point.to_string());
+            taken.push(Taken {
+                source: source.to_string(),
+                point: point.to_string(),
+                fstype: fstype.to_string(),
+                options: options.to_string(),
+            });
         }
     }
-    points.sort_by_key(|p| std::cmp::Reverse(p.len()));
-    for point in points {
-        let name = std::ffi::CString::new(point.clone()).context("a mount point without NUL")?;
+    taken.sort_by_key(|t| std::cmp::Reverse(t.point.len()));
+    // Kept for the disks to be given back as they were, even if one of them
+    // is only half given.
+    if let Ok(mut kept) = TAKEN.lock() {
+        kept.extend(taken.iter().map(|t| Taken {
+            source: t.source.clone(),
+            point: t.point.clone(),
+            fstype: t.fstype.clone(),
+            options: t.options.clone(),
+        }));
+    }
+    for t in &taken {
+        let name = std::ffi::CString::new(t.point.clone()).context("a mount point without NUL")?;
         // Detached: the files are unmounted now, and go once nothing holds
         // them, which no program of the recovery should.
         let done = unsafe { libc::umount2(name.as_ptr(), libc::MNT_DETACH) };
         if done != 0 {
-            bail!("unmount {point}: {}", std::io::Error::last_os_error());
+            bail!("unmount {}: {}", t.point, std::io::Error::last_os_error());
         }
     }
     Ok(())
+}
+
+/// Put back every mount the handing over took down, so the recovery sees its
+/// partitions again without a restart.
+fn remount_taken() {
+    let taken: Vec<Taken> = match TAKEN.lock() {
+        Ok(mut kept) => kept.drain(..).collect(),
+        Err(_) => Vec::new(),
+    };
+    for t in taken {
+        let _ = fs::create_dir_all(&t.point);
+        let (Ok(source), Ok(point), Ok(fstype)) = (
+            std::ffi::CString::new(t.source.clone()),
+            std::ffi::CString::new(t.point.clone()),
+            std::ffi::CString::new(t.fstype.clone()),
+        ) else {
+            continue;
+        };
+        let flags = if t.options.split(',').any(|o| o == "ro") { libc::MS_RDONLY } else { 0 };
+        let done = unsafe { libc::mount(source.as_ptr(), point.as_ptr(), fstype.as_ptr(), flags, std::ptr::null()) };
+        if done != 0 {
+            eprintln!("mount {} back: {}", t.point, std::io::Error::last_os_error());
+        }
+    }
 }
 
 /// Whether the device-mapper disk `dm` is made over `disk`.

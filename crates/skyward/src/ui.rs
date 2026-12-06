@@ -3106,8 +3106,15 @@ impl Pages<'_> {
     /// installed.
     fn share_files(&mut self, now: u64) -> Result<()> {
         ensure!(self.share.is_none(), "files are being shared already");
-        let root = Path::new(skyward_crypto::data::SDCARD).join(SHARE_FOLDER);
-        let opened = share::Server::open(root, SHARE_PORT).and_then(|server| Ok((server.port()?, server)));
+        let chosen = self.app.state.share_folder.trim_matches('/').to_string();
+        let root = match chosen.is_empty() {
+            true => Path::new(skyward_crypto::data::SDCARD).join(SHARE_FOLDER),
+            false => std::path::PathBuf::from(chosen),
+        };
+        let opened = std::fs::create_dir_all(&root)
+            .map_err(anyhow::Error::from)
+            .and_then(|()| share::Server::open(root, SHARE_PORT))
+            .and_then(|server| Ok((server.port()?, server)));
         match opened {
             Ok((port, server)) => {
                 let stop = Arc::new(AtomicBool::new(false));

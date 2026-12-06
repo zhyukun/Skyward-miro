@@ -466,6 +466,12 @@ pub enum Action {
     ShareStart,
     /// Stop serving it.
     ShareStop,
+    /// Open the file page to name the folder files are shared from.
+    PickShareFolder,
+    /// Take the folder the file page shows as that folder.
+    TakeFolder,
+    /// Leave the file page without taking a folder.
+    CancelPick,
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),

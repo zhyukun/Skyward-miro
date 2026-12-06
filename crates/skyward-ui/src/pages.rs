@@ -2,8 +2,8 @@ use crate::app::{
     ADDABLE, Action, BACKUP_PARTS, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
-    SHARE_FOLDER, SHARE_HEADING, SHARE_HINT, SHARE_JOIN_WLAN, SHARE_NEED_NETWORK, SHARE_OFF_NETWORK, SHARE_ON_HINT, SHARE_SAVE_TO, SHARE_START,
-    SHARE_STOP, SKYDL_ADDRESS, SKYDL_AGAIN, SKYDL_DONE, SKYDL_FOLDER, SKYDL_GETTING, SKYDL_HINT, SKYDL_PIECES, SKYDL_PIECE_ONE, SKYDL_RESET,
+    SHARE_FOLDER, SHARE_HEADING, SHARE_HINT, SHARE_NEED_NETWORK, SHARE_ON_HINT, SHARE_SAVE_TO, SHARE_START,
+    SHARE_STOP, FOLDER_USE, PICK_FOLDER, SHARE_OFF, WLAN_SETTINGS, SKYDL_ADDRESS, SKYDL_AGAIN, SKYDL_DONE, SKYDL_FOLDER, SKYDL_GETTING, SKYDL_HINT, SKYDL_PIECES, SKYDL_PIECE_ONE, SKYDL_RESET,
     SKYDL_SAVE_TO, SKYDL_START, SKYDL_STOP, SKYDL_STOPPED, SKYDL_STOPPING, Screen, SkyDlEnd, SkyProgress, SkywardCheck, SkywardEnd,
     SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, TARGETS, TIME_ZONES, Target, UTC, UsbDrive, UsbLink, WIPES, Wipe,
     installs, listed, own, starting,
@@ -2157,29 +2157,36 @@ pub fn sky_send(cx: &Ctx) -> Frame {
     let mut c = page(cx);
     let mut out = Vec::new();
     let y = widgets::section_first(&mut c, t, f, top, l.pick(SHARE_HEADING));
-    let shown = s.share_at().unwrap_or_else(|| l.pick(SHARE_OFF_NETWORK).to_string());
-    let folder = format!("{}/{SHARE_FOLDER}", l.pick(own("内部存储", "內部儲存", "Internal storage")));
+    // Nothing being served is said as that, whatever the network is doing.
+    let shown = s.share_at().unwrap_or_else(|| l.pick(SHARE_OFF).to_string());
+    let folder = match s.share_folder.is_empty() {
+        true => format!("{}/{SHARE_FOLDER}", l.pick(own("内部存储", "內部儲存", "Internal storage"))),
+        false => s.share_folder.clone(),
+    };
     let y = widgets::info_card(&mut c, t, f, y, &[(l.pick(SHARE_ADDRESS), shown)]);
-    match &s.share {
-        Some(_) => {
-            let rows = [Row::new(l.pick(SHARE_STOP))];
-            let list = widgets::list(&mut c, t, f, y + m.card_gap, &rows);
-            out.extend(hits(&list.rows, &[Action::ShareStop]));
-            widgets::footnote(&mut c, t, f, list.bottom, l.pick(SHARE_ON_HINT));
-        }
-        None => {
-            let online = s.share_online();
-            let rows = [
-                Row::new(l.pick(SHARE_SAVE_TO)).trail(Trail::Value(folder.as_str())),
-                Row::new(l.pick(if online { SHARE_START } else { SHARE_JOIN_WLAN })),
-            ];
-            let list = widgets::list(&mut c, t, f, y + m.card_gap, &rows);
-            let start = if online { Action::ShareStart } else { Action::Open(Screen::Wlan) };
-            out.extend(hits(&list.rows[1..], &[start]));
-            let hint = if online { l.pick(SHARE_HINT) } else { l.pick(SHARE_NEED_NETWORK) };
-            widgets::footnote(&mut c, t, f, list.bottom, hint);
-        }
-    }
+    // The folder is the user's to pick, and the WLAN settings stay reachable
+    // whether or not a network is joined.
+    let rows = [
+        Row::new(l.pick(SHARE_SAVE_TO)).trail(Trail::Value(folder.as_str())),
+        Row::new(l.pick(if s.share.is_some() { SHARE_STOP } else { SHARE_START })),
+        Row::new(l.pick(WLAN_SETTINGS)),
+    ];
+    let list = widgets::list(&mut c, t, f, y + m.card_gap, &rows);
+    out.push(Hit { rect: list.rows[0], action: Action::PickShareFolder });
+    out.push(Hit {
+        rect: list.rows[1],
+        action: match &s.share {
+            Some(_) => Action::ShareStop,
+            None => Action::ShareStart,
+        },
+    });
+    out.push(Hit { rect: list.rows[2], action: Action::Open(Screen::Wlan) });
+    let hint = match (&s.share, s.share_online()) {
+        (Some(_), _) => l.pick(SHARE_ON_HINT),
+        (None, true) => l.pick(SHARE_HINT),
+        (None, false) => l.pick(SHARE_NEED_NETWORK),
+    };
+    widgets::footnote(&mut c, t, f, list.bottom, hint);
     Frame::new(t, c, out, title, top)
 }
 
@@ -3077,19 +3084,29 @@ pub fn wlan_network(cx: &Ctx) -> Frame {
 /// The file manager, every entry of the folder shown, folders first.
 pub fn files(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
-    // An entry picked to copy or move goes to the folder shown, from the
-    // bar held at the bottom.
-    let dock = s.clip.as_ref().map(|clip| {
-        let go = l.pick(match clip.op {
-            FileOp::Copy => texts::files::COPY_HERE,
-            FileOp::Move => texts::files::MOVE_HERE,
-        });
-        let (canvas, rects) = widgets::dock_bar(t, f, files::page(t), &[l.pick(texts::common::CANCEL), go]);
-        Dock { canvas, hits: hits(&rects, &[Action::Unpick, Action::Paste]) }
-    });
+    // Naming a folder takes the one shown, from the bar held at the bottom;
+    // otherwise an entry picked to copy or move goes to the folder shown.
+    let dock = if s.picking_folder {
+        let (canvas, rects) =
+            widgets::dock_bar(t, f, files::page(t), &[l.pick(texts::common::CANCEL), l.pick(FOLDER_USE)]);
+        Some(Dock { canvas, hits: hits(&rects, &[Action::CancelPick, Action::TakeFolder]) })
+    } else {
+        s.clip.as_ref().map(|clip| {
+            let go = l.pick(match clip.op {
+                FileOp::Copy => texts::files::COPY_HERE,
+                FileOp::Move => texts::files::MOVE_HERE,
+            });
+            let (canvas, rects) = widgets::dock_bar(t, f, files::page(t), &[l.pick(texts::common::CANCEL), go]);
+            Dock { canvas, hits: hits(&rects, &[Action::Unpick, Action::Paste]) }
+        })
+    };
     let button = Some((widgets::Glyph::Terminal, Action::TerminalHere));
     let root = l.pick(texts::files::ROOT);
-    Frame { dock, button, ..listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, l.pick(texts::page::FILES)) }
+    let title = match s.picking_folder {
+        true => l.pick(PICK_FOLDER),
+        false => l.pick(texts::page::FILES),
+    };
+    Frame { dock, button, ..listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, title) }
 }
 
 /// A place's folders and the files in them that can be installed, to

@@ -661,6 +661,24 @@ impl App {
                     return vec![Effect::ShareStop];
                 }
             }
+            // The folder files are shared from is the user's to name: the
+            // file manager opens to it, and the folder shown is taken.
+            Action::PickShareFolder => {
+                self.state.picking_folder = true;
+                self.open(Screen::Files);
+                return self.arrive_at(Screen::Files);
+            }
+            Action::TakeFolder => {
+                self.state.picking_folder = false;
+                self.state.share_folder = self.state.files.path.clone();
+                self.open(Screen::SkySend);
+                return Vec::new();
+            }
+            Action::CancelPick => {
+                self.state.picking_folder = false;
+                self.open(Screen::SkySend);
+                return Vec::new();
+            }
             Action::MassPick(k) => {
                 let mass = &mut self.state.mass;
                 if let Some(Ok(disks)) = &mass.disks {

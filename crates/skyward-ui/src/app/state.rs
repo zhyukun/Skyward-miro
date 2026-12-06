@@ -126,6 +126,12 @@ pub struct State {
     pub held: Option<Action>,
     /// The folder the file manager shows.
     pub files: Folder,
+    /// Whether the file page is open to name a folder rather than to work in
+    /// one: the bar at the bottom takes the folder shown.
+    pub picking_folder: bool,
+    /// The folder files are shared from; empty for the one the runtime makes
+    /// by default.
+    pub share_folder: String,
     /// The folder of internal storage a file to install is chosen in, its
     /// path from the top of the storage.
     pub storage: Folder,
@@ -307,6 +313,8 @@ impl Default for State {
             sky_pieces: 2,
             sky_dl: None,
             share: None,
+            picking_folder: false,
+            share_folder: String::new(),
             traffic: Traffic::default(),
         }
     }

@@ -11,6 +11,19 @@ pub const SHARE_FOLDER: &str = "SkySend";
 /// The port the page is served on.
 pub const SHARE_PORT: u16 = 8080;
 
+/// What the page says when files are not being shared yet, whatever the
+/// network is doing.
+pub const SHARE_OFF: Text = own("未启动互传", "未啟動互傳", "Not sharing yet");
+
+/// The bar that takes the folder the file page shows.
+pub const FOLDER_USE: Text = own("用这个文件夹", "用這個資料夾", "Use this folder");
+
+/// The row to the WLAN settings, shown whether or not a network is joined.
+pub const WLAN_SETTINGS: Text = own("WLAN 设置", "WLAN 設定", "WLAN settings");
+
+/// The title of the file page while the folder to share from is named.
+pub const PICK_FOLDER: Text = own("选择保存位置", "選擇儲存位置", "Choose the folder");
+
 /// Files shared over a browser, as the page shows them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkyShare {
@@ -103,15 +116,33 @@ mod tests {
     }
 
     #[test]
-    fn without_a_network_the_page_offers_to_join_one_first() {
+    fn without_a_network_starting_it_says_to_join_one_first() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::SkySend, W, H, PPD);
         app.state.data = Data::Open;
         assert!(!app.state.share_online());
+        assert_eq!(tap(&mut app, &f, &i, Action::ShareStart), Vec::new(), "nothing is shared over a network that is not joined");
         assert!(
-            !app.frame(&f, &i).hits.iter().any(|h| h.action == Action::ShareStart),
-            "nothing is shared over a network that is not joined"
+            app.frame(&f, &i).hits.iter().any(|h| h.action == Action::Open(Screen::Wlan)),
+            "the WLAN settings are a tap away whether or not one is joined"
         );
-        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == Action::Open(Screen::Wlan)));
+    }
+
+    #[test]
+    fn the_folder_shared_from_is_picked_in_the_file_manager() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::SkySend, W, H, PPD);
+        app.state.data = Data::Open;
+        tap(&mut app, &f, &i, Action::PickShareFolder);
+        assert_eq!(app.screen(), Screen::Files, "the folder is chosen in the file manager");
+        assert!(app.state.picking_folder);
+        app.state.files = Folder::new("/storage/emulated/0/Download");
+        let frame = app.frame(&f, &i);
+        let dock = frame.dock.as_ref().expect("the bar to take the folder is held at the bottom");
+        assert!(dock.hits.iter().any(|h| h.action == Action::TakeFolder));
+        tap(&mut app, &f, &i, Action::TakeFolder);
+        assert_eq!(app.screen(), Screen::SkySend);
+        assert_eq!(app.state.share_folder, "/storage/emulated/0/Download");
+        assert!(!app.state.picking_folder);
     }
 }
