@@ -10,6 +10,42 @@ pub enum Picked {
     Download,
 }
 
+/// How a folder's entries are ordered: by name, largest first, or newest
+/// first, folders before files whichever it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sort {
+    Name,
+    Size,
+    Time,
+}
+
+impl Sort {
+    /// The order the button that turns it goes to next.
+    pub fn next(self) -> Sort {
+        match self {
+            Sort::Name => Sort::Size,
+            Sort::Size => Sort::Time,
+            Sort::Time => Sort::Name,
+        }
+    }
+}
+
+/// The twin file manager's two panes: a folder of its own for each, and
+/// which of them the next folder read is of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Twin {
+    pub folders: [Folder; 2],
+    pub side: usize,
+    /// The order both panes show, which the path bar's button turns.
+    pub sort: Sort,
+}
+
+impl Default for Twin {
+    fn default() -> Twin {
+        Twin { folders: [Folder::new("/"), Folder::new("/")], side: 0, sort: Sort::Name }
+    }
+}
+
 /// Choices the pages show and the user changes, and where installing
 /// stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,6 +170,8 @@ pub struct State {
     pub held: Option<Action>,
     /// The folder the file manager shows.
     pub files: Folder,
+    /// The two folders the twin file manager shows.
+    pub twin: Twin,
     /// What the file page is open to name, if it is: the bar at the bottom
     /// takes the folder shown for it.
     pub picking: Option<Picked>,
@@ -286,6 +324,7 @@ impl Default for State {
             layer: Layer::Letters,
             held: None,
             files: Folder::new("/"),
+            twin: Twin::default(),
             storage: Folder::new(""),
             usb_drive: None,
             drive: Folder::new(""),
@@ -345,7 +384,8 @@ impl State {
     /// a place's to choose a file to install in.
     pub fn folder(&self, screen: Screen) -> &Folder {
         match screen {
-            Screen::Files | Screen::FilesTwin | Screen::FilesList | Screen::FilesGrid => &self.files,
+            Screen::FilesTwin => &self.twin.folders[self.twin.side],
+            Screen::Files | Screen::FilesList | Screen::FilesGrid => &self.files,
             Screen::Choose(Place::Storage) => &self.storage,
             Screen::Choose(Place::UsbDrive) => &self.drive,
             other => unreachable!("{other:?} lists no folder"),
@@ -354,7 +394,8 @@ impl State {
 
     pub(super) fn folder_mut(&mut self, screen: Screen) -> &mut Folder {
         match screen {
-            Screen::Files | Screen::FilesTwin | Screen::FilesList | Screen::FilesGrid => &mut self.files,
+            Screen::FilesTwin => &mut self.twin.folders[self.twin.side],
+            Screen::Files | Screen::FilesList | Screen::FilesGrid => &mut self.files,
             Screen::Choose(Place::Storage) => &mut self.storage,
             Screen::Choose(Place::UsbDrive) => &mut self.drive,
             other => unreachable!("{other:?} lists no folder"),

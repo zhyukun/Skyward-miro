@@ -70,6 +70,7 @@ mod skyshare;
 mod state;
 mod systems;
 mod terminal;
+mod twin;
 #[cfg(test)]
 mod testing;
 mod update;
@@ -93,6 +94,7 @@ pub use relabel::*;
 pub use skydl::*;
 pub use skyward::*;
 pub use skyshare::*;
+pub use twin::*;
 pub use state::*;
 pub use systems::*;
 pub use terminal::*;
@@ -374,6 +376,18 @@ pub enum Action {
     /// Open the file manager's entry at this place in the folder: a folder
     /// to look in, a text file to edit, or what can be done with any other.
     OpenEntry(usize),
+    /// An entry of one pane of the twin file manager, the folders on the
+    /// left and the files on the right: opened.
+    TwinOpen(usize, usize),
+    /// A pane of the twin file manager climbs to the folder it is in.
+    TwinUp(usize),
+    /// A pane of the twin file manager goes to the folder `depth` levels
+    /// below the top of its path.
+    TwinCrumb(usize, usize),
+    /// A pane of the twin file manager is read again.
+    TwinRefresh(usize),
+    /// The order both panes of the twin file manager show is turned.
+    TwinSort,
     /// Open the terminal in the folder the file manager shows.
     TerminalHere,
     /// Open the entry at this place in a place's folder: a folder to look
@@ -587,6 +601,8 @@ pub enum Effect {
     Unmount(String),
     /// List the folder at this path for the file manager.
     ReadDir(String),
+    /// A folder read for one pane of the twin file manager.
+    ReadTwin(usize, String),
     /// Read the page at this address for the browser pages, telling it with
     /// [`App::browsed`].
     Browse(String),

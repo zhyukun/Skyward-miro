@@ -541,8 +541,8 @@ impl App {
     /// How far a pane of the twin file manager may be scrolled, given the
     /// folder it shows.
     fn twin_reach(&self, side: bool) -> f32 {
-        let entries = self.state.files.entries.as_ref().map(Vec::as_slice).unwrap_or(&[]);
-        let lines = pages::twin_lines(entries)[usize::from(side)];
+        let pane = &self.state.twin.folders[usize::from(side)];
+        let lines = pane.entries.as_ref().map(Vec::len).unwrap_or(0);
         pages::twin_reach(&self.theme(), lines)
     }
 }

@@ -345,6 +345,11 @@ impl App {
                 self.edits += 1;
                 self.refresh();
             }
+            Action::TwinOpen(side, i) => return self.twin_open(side, i, now),
+            Action::TwinUp(side) => return self.twin_up(side),
+            Action::TwinCrumb(side, depth) => return self.twin_ancestor(side, depth),
+            Action::TwinRefresh(side) => return self.twin_refresh(side),
+            Action::TwinSort => self.twin_sort(),
             Action::OpenEntry(i) => {
                 let entry = self.state.files.entry(i).clone();
                 match entry.kind {

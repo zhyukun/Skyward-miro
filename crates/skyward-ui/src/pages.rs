@@ -4,7 +4,7 @@ use crate::app::{
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
     SHARE_FOLDER, SHARE_HEADING, SHARE_HINT, SHARE_NEED_NETWORK, SHARE_ON_HINT, SHARE_SAVE_TO, SHARE_START,
-    SHARE_STOP, FOLDER_USE, PICK_FOLDER, SHARE_OFF, WLAN_SETTINGS, SKYDL_ADD, SKYDL_ADDRESS, SKYDL_DONE, SKYDL_EMPTY, SKYDL_GETTING,
+    SHARE_STOP, FOLDER_USE, PICK_FOLDER, Sort, SHARE_OFF, WLAN_SETTINGS, SKYDL_ADD, SKYDL_ADDRESS, SKYDL_DONE, SKYDL_EMPTY, SKYDL_GETTING,
     SKYDL_HINT, SKYDL_PIECES, SKYDL_PIECE_ONE, SKYDL_QUEUED, SKYDL_REMOVE, SKYDL_SAVE_TO, SKYDL_STOPPED, SKYDL_STOPPING,
     SKYDL_TASKS, Screen, SkyDlEnd, SkyProgress, SkywardCheck, SkywardEnd, DlTask,
     SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, TARGETS, TIME_ZONES, Target, UTC, UsbDrive, UsbLink, WIPES, Wipe,
@@ -3391,118 +3391,232 @@ pub fn is_folder(e: &FileRow) -> bool {
     matches!(e.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. })
 }
 
-/// How many rows each pane of the twin file manager shows: the folders on
-/// the left, everything else on the right.
-pub fn twin_lines(entries: &[FileRow]) -> [usize; 2] {
-    let folders = entries.iter().filter(|e| is_folder(e)).count();
-    [folders, entries.len() - folders]
-}
-
 /// Where each pane of the twin file manager is: the card it is drawn in, and
-/// the part of it the entries show through, under its heading.
+/// the part of it the entries show through, between its path bar and its
+/// foot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TwinPane {
     pub card: Rect,
     pub body: Rect,
 }
 
-/// The height of a twin pane's heading, and of one of its entries.
-pub const TWIN_HEAD_DP: f32 = 34.0;
-pub const TWIN_ROW_DP: f32 = 52.0;
+/// The height of a pane's path bar and its buttons, of its foot, and of one
+/// of its entries.
+pub const TWIN_HEAD_DP: f32 = 56.0;
+pub const TWIN_FOOT_DP: f32 = 20.0;
+pub const TWIN_ROW_DP: f32 = 44.0;
 
-/// The two panes of the twin file manager, the folders on the left and the
-/// files on the right, each scrolling on its own.
+/// The two panes of the twin file manager, each a folder of its own.
 pub fn twin_panes(t: &Theme) -> [TwinPane; 2] {
     let m = &t.m;
-    let top = m.content_top + m.dp(8.0);
+    let top = m.content_top + m.dp(6.0);
     let gap = m.dp(8.0);
     let w = (m.w as f32 - m.margin * 2.0 - gap) / 2.0;
-    let h = (m.h as f32 - top - m.dp(12.0)).max(m.dp(120.0));
+    let h = (m.h as f32 - top - m.dp(10.0)).max(m.dp(160.0));
     let head = m.dp(TWIN_HEAD_DP);
+    let foot = m.dp(TWIN_FOOT_DP);
     let pane = |x: f32| TwinPane {
         card: Rect::new(x, top, w, h),
-        body: Rect::new(x + m.dp(6.0), top + head, w - m.dp(12.0), h - head - m.dp(6.0)),
+        body: Rect::new(x + m.dp(2.0), top + head, w - m.dp(4.0), h - head - foot),
     };
     [pane(m.margin), pane(m.margin + w + gap)]
 }
 
-/// How far one pane of the twin file manager can be scrolled, its entries
-/// being `lines` rows tall.
+/// How far one pane of the twin file manager can be scrolled, its folder
+/// holding `lines` entries.
 pub fn twin_reach(t: &Theme, lines: usize) -> f32 {
     let panes = twin_panes(t);
     (t.m.dp(TWIN_ROW_DP) * lines as f32 - panes[0].body.h).max(0.0)
 }
 
-/// The folder in two panes: its folders on the left, its files on the right,
-/// both of the same read, each scrolled on its own.
+/// The two panes of the file manager, each its own folder, each climbed and
+/// scrolled on its own, with its path a segment at a time above it.
 pub fn files_twin(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
     let title = l.pick(crate::proto::FILES_TWIN);
     let top = m.content_top;
-    let entries = match &s.files.entries {
-        Ok(entries) => entries,
-        Err(why) => return file_view_note(cx, title, l.pick(texts::files::UNREADABLE), why),
-    };
     let mut c = page(cx);
     let mut out = Vec::new();
-    if entries.is_empty() {
-        files::note(&mut c, t, f, l.pick(texts::files::NONE), None);
-    }
-    let (folders, inside): (Vec<usize>, Vec<usize>) =
-        (0..entries.len()).partition(|&i| is_folder(&entries[i]));
     let panes = twin_panes(t);
     let row_h = m.dp(TWIN_ROW_DP);
     let head = m.dp(TWIN_HEAD_DP);
     for (side, pane) in panes.iter().enumerate() {
-        let name = if side == 0 { l.pick(FILES_TWIN_FOLDERS) } else { l.pick(FILES_TWIN_FILES) };
         c.fill_round_rect(pane.card.x, pane.card.y, pane.card.w, pane.card.h, m.dp(14.0), t.pal.card);
-        c.text_vc(&f.value, name, pane.card.x + m.dp(14.0), pane.card.y + head / 2.0, m.dp(12.0), t.pal.subtitle, None);
-        let list: &[usize] = if side == 0 { &folders } else { &inside };
+        let folder = &s.twin.folders[side];
+        twin_bar(&mut c, t, f, l, side, pane, folder, s.twin.sort, &mut out);
         let (pw, ph) = (pane.card.w.round() as u32, pane.card.h.round() as u32);
         let mut p = Canvas::new(pw, ph);
-        let view = pane.card.h - head - m.dp(6.0);
-        let total = row_h * list.len() as f32;
-        let offset = s.twin_scroll[side].clamp(0.0, (total - view).max(0.0));
-        for (k, i) in list.iter().enumerate() {
-            let y = head + row_h * k as f32 - offset;
-            if y + row_h <= head || y >= pane.card.h {
-                continue;
+        let listed = folder.entries.as_ref();
+        let count = listed.ok().map(Vec::len).unwrap_or(0);
+        let total = row_h * count as f32;
+        let offset = s.twin_scroll[side].clamp(0.0, (total - pane.body.h).max(0.0));
+        match listed {
+            Err(_) => {
+                p.text_top(&f.value, l.pick(texts::files::UNREADABLE), m.dp(10.0), head + m.dp(8.0), m.dp(11.5), t.pal.subtitle, Some(pw as f32 - m.dp(20.0)));
             }
-            let e = &entries[*i];
-            let folder = is_folder(e);
-            icons::glyph(
-                &mut p,
-                if folder { Icon::Folder } else { Icon::Log },
-                m.dp(16.0),
-                y + row_h / 2.0,
-                m.dp(18.0),
-                if folder { t.pal.accent } else { t.pal.subtitle },
-            );
-            let room = Some(pw as f32 - m.dp(38.0));
-            p.text_top(&f.body, &e.name, m.dp(32.0), y + m.dp(8.0), m.dp(13.0), t.pal.text, room);
-            let line = fmt::file_line(l, e, s.files.listed, s.zone());
-            p.text_top(&f.value, &line, m.dp(32.0), y + m.dp(28.0), m.dp(10.5), t.pal.subtitle, room);
+            Ok(entries) if entries.is_empty() => {
+                p.text_top(&f.value, l.pick(texts::files::NONE), m.dp(10.0), head + m.dp(8.0), m.dp(11.5), t.pal.subtitle, Some(pw as f32 - m.dp(20.0)));
+            }
+            Ok(entries) => {
+                for (k, e) in entries.iter().enumerate() {
+                    let y = head + row_h * k as f32 - offset;
+                    if y + row_h <= head || y >= head + pane.body.h + m.dp(TWIN_FOOT_DP) {
+                        continue;
+                    }
+                    let is_dir = is_folder(e);
+                    icons::glyph(
+                        &mut p,
+                        if is_dir { Icon::Folder } else { Icon::Log },
+                        m.dp(18.0),
+                        y + row_h / 2.0,
+                        m.dp(16.0),
+                        if is_dir { t.pal.accent } else { t.pal.subtitle },
+                    );
+                    // The size, or how much the folder holds, at the row's end.
+                    let meta = twin_meta(l, e);
+                    let meta_w = p.text_width(&f.value, &meta, m.dp(10.5));
+                    let room = (pane.card.w - m.dp(36.0) - meta_w).max(m.dp(24.0));
+                    p.text_vc(&f.body, &e.name, m.dp(28.0), y + row_h / 2.0, m.dp(12.5), t.pal.text, Some(room));
+                    if !meta.is_empty() {
+                        p.text_vc(&f.value, &meta, pane.card.w - m.dp(8.0) - meta_w, y + row_h / 2.0, m.dp(10.5), t.pal.subtitle, None);
+                    }
+                    p.fill_rect(m.dp(28.0), y + row_h - 1.0, (pane.card.w - m.dp(36.0)).max(0.0), 1.0, t.pal.track);
+                }
+                // A mark down the pane's right side where in its entries it is.
+                if total > pane.body.h {
+                    let track = pane.body.h - m.dp(6.0);
+                    let thumb = (pane.body.h / total * track).max(m.dp(24.0));
+                    let at = head + (offset / (total - pane.body.h).max(1.0)) * (track - thumb);
+                    p.fill_round_rect(pw as f32 - m.dp(6.0), at, m.dp(3.0), thumb, m.dp(1.5), t.pal.track);
+                }
+            }
         }
-        // A mark down the pane's right side where in its entries it is.
-        if total > view {
-            let track = view - m.dp(6.0);
-            let thumb = (view / total * track).max(m.dp(24.0));
-            let at = head + (offset / (total - view).max(1.0)) * (track - thumb);
-            p.fill_round_rect(pw as f32 - m.dp(7.0), at, m.dp(3.0), thumb, m.dp(1.5), t.pal.track);
-        }
+        // What the pane holds, under it.
+        let foot = match listed {
+            Ok(entries) => format!("{} {}", entries.len(), l.pick(own("项", "項", "items"))),
+            Err(_) => l.pick(texts::files::UNREADABLE).to_string(),
+        };
+        c.text_vc(&f.value, &foot, pane.card.x + m.dp(12.0), pane.card.y + pane.card.h - m.dp(TWIN_FOOT_DP) / 2.0, m.dp(11.0), t.pal.subtitle, Some(pane.card.w - m.dp(24.0)));
         c.lay(&p, pane.card.x.round() as i32, pane.card.y.round() as i32, 1.0);
-        let (body_top, body_bottom) = (pane.body.y, pane.body.y + pane.body.h);
-        for (k, i) in list.iter().enumerate() {
-            let y = body_top + row_h * k as f32 - offset;
-            let (y0, y1) = (y.max(body_top), (y + row_h).min(body_bottom));
-            if y1 <= y0 {
-                continue;
+        // A tap on a row opens it, cut where the pane shows it.
+        if let Ok(entries) = listed {
+            for k in 0..entries.len() {
+                let y = pane.body.y + row_h * k as f32 - offset;
+                let (y0, y1) = (y.max(pane.body.y), (y + row_h).min(pane.body.y + pane.body.h));
+                if y1 <= y0 {
+                    continue;
+                }
+                out.push(Hit { rect: Rect::new(pane.body.x, y0, pane.body.w, y1 - y0), action: Action::TwinOpen(side, k) });
             }
-            out.push(Hit { rect: Rect::new(pane.body.x, y0, pane.body.w, y1 - y0), action: Action::OpenEntry(*i) });
         }
     }
     Frame::new(t, c, out, title, top)
+}
+
+/// A pane's path bar: its folder a segment at a time, and the buttons that
+/// climb it, turn the order and read it again.
+fn twin_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, side: usize, pane: &TwinPane, folder: &Folder, sort: Sort, out: &mut Vec<Hit>) {
+    let m = &t.m;
+    let (x, w, y) = (pane.card.x, pane.card.w, pane.card.y);
+    let px = m.dp(11.0);
+    let sep = m.dp(11.0);
+    let width = w - m.dp(16.0);
+    let crumbs = crumbs(&folder.path);
+    // From the current folder back, as many segments as the pane is wide.
+    let mut shown = Vec::new();
+    let mut used = 0.0;
+    let mut dropped = false;
+    for (label, depth) in crumbs.iter().rev() {
+        let tw = c.text_width(&f.value, label, px);
+        let need = match shown.is_empty() {
+            true => tw,
+            false => tw + sep,
+        };
+        if used + need > width {
+            dropped = true;
+            break;
+        }
+        used += need;
+        shown.push((label.clone(), *depth, tw));
+    }
+    shown.reverse();
+    let cy = y + m.dp(15.0);
+    let mut tx = x + m.dp(8.0);
+    if dropped {
+        c.text_vc(&f.value, "…", tx, cy, px, t.pal.subtitle, None);
+        tx += c.text_width(&f.value, "…", px) + sep;
+    }
+    let last = shown.len().saturating_sub(1);
+    for (k, (label, depth, tw)) in shown.iter().enumerate() {
+        let colour = if k == last { t.pal.text } else { t.pal.accent };
+        c.text_vc(&f.value, label, tx, cy, px, colour, Some(tw + 1.0));
+        if k != last {
+            // Touched, the segment takes the pane to that folder.
+            out.push(Hit { rect: Rect::new(tx - m.dp(2.0), y + m.dp(3.0), tw + m.dp(4.0), m.dp(24.0)), action: Action::TwinCrumb(side, *depth) });
+        }
+        tx += tw;
+        if k != last {
+            c.text_vc(&f.value, "›", tx + m.dp(2.0), cy, px, t.pal.subtitle, None);
+            tx += sep;
+        }
+    }
+    // Climbing, the order, and reading it again.
+    let row_y = y + m.dp(27.0);
+    let bh = m.dp(23.0);
+    let bw = (w - m.dp(16.0)) / 3.0;
+    let labels = [
+        l.pick(own("↑ 上级", "↑ 上層", "↑ Up")).to_string(),
+        format!("⇄ {}", sort_name(l, sort)),
+        l.pick(own("刷新", "重新整理", "Refresh")).to_string(),
+    ];
+    let actions = [Action::TwinUp(side), Action::TwinSort, Action::TwinRefresh(side)];
+    for (k, label) in labels.iter().enumerate() {
+        let rect = Rect::new(x + m.dp(8.0) + bw * k as f32, row_y, bw - m.dp(4.0), bh);
+        c.fill_round_rect(rect.x, rect.y, rect.w, rect.h, m.dp(7.0), t.pal.track);
+        c.text_center_in(&f.value, label, rect.x + rect.w / 2.0, rect.y + rect.h / 2.0, m.dp(11.0), t.pal.text, rect.w - m.dp(6.0));
+        out.push(Hit { rect, action: actions[k] });
+    }
+}
+
+/// The segments a path is shown by, each with how many levels below the top
+/// of the path it sits: the root first, the folder shown last.
+fn crumbs(path: &str) -> Vec<(String, usize)> {
+    use std::path::Component;
+    let p = std::path::Path::new(path);
+    let mut out = Vec::new();
+    if p.has_root() {
+        out.push(("/".to_string(), 0));
+    }
+    for (i, part) in p.components().filter(|c| matches!(c, Component::Normal(_))).enumerate() {
+        out.push((part.as_os_str().to_string_lossy().into_owned(), i + 1));
+    }
+    if out.is_empty() {
+        out.push((path.to_string(), 0));
+    }
+    out
+}
+
+/// What the order is called, as the button that turns it says.
+fn sort_name(l: Lang, sort: Sort) -> &'static str {
+    l.pick(match sort {
+        Sort::Name => own("名称", "名稱", "Name"),
+        Sort::Size => own("大小", "大小", "Size"),
+        Sort::Time => own("时间", "時間", "Time"),
+    })
+}
+
+/// What a pane's row says at its end: a file's size, or how much a folder
+/// holds.
+fn twin_meta(l: Lang, e: &FileRow) -> String {
+    match &e.kind {
+        FileKind::Folder { items: Some(n) } => texts::files::line::items(l, *n as u64),
+        FileKind::Folder { items: None } => String::new(),
+        FileKind::File => fmt::file_size(e.size),
+        FileKind::Link { folder: true, .. } => String::new(),
+        FileKind::Link { target, .. } => target.clone(),
+        FileKind::Special => String::new(),
+    }
 }
 
 /// One entry of the list file manager, drawn in the row it takes on the page.
@@ -3559,9 +3673,6 @@ fn file_view_note(cx: &Ctx, title: &'static str, note: &str, why: &str) -> Frame
     files::note(&mut c, t, f, note, Some(why));
     Frame::new(t, c, Vec::new(), title, top)
 }
-
-const FILES_TWIN_FOLDERS: Text = own("文件夹", "資料夾", "Folders");
-const FILES_TWIN_FILES: Text = own("文件", "檔案", "Files");
 
 /// How tall one row of the list file manager is.
 const LIST_ROW_DP: f32 = 64.0;

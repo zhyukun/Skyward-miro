@@ -102,7 +102,16 @@ impl App {
                 self.state.system_pick = None;
                 self.state.asking_delete = false;
             }
-            Screen::Files | Screen::FilesTwin | Screen::FilesList | Screen::FilesGrid => {
+            // Each pane of the twin file manager climbs its own folder.
+            Screen::FilesTwin => {
+                let side = self.state.twin.side;
+                if let Some(up) = self.state.twin.folders[side].up() {
+                    return vec![Effect::ReadTwin(side, up)];
+                }
+                self.state.clip = None;
+                self.state.picking = None;
+            }
+            Screen::Files | Screen::FilesList | Screen::FilesGrid => {
                 if let Some(up) = self.state.files.up() {
                     return vec![Effect::ReadDir(up)];
                 }
@@ -301,7 +310,10 @@ impl App {
             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
             Screen::Systems => vec![Effect::ReadSystems],
             Screen::Restore => vec![self.find_backups()],
-            Screen::Files | Screen::FilesTwin | Screen::FilesList | Screen::FilesGrid => vec![Effect::ReadDir(self.state.files.path.clone())],
+            Screen::Files | Screen::FilesList | Screen::FilesGrid => vec![Effect::ReadDir(self.state.files.path.clone())],
+            Screen::FilesTwin => {
+                vec![Effect::ReadTwin(0, self.state.twin.folders[0].path.clone()), Effect::ReadTwin(1, self.state.twin.folders[1].path.clone())]
+            }
             Screen::Choose(place) if self.state.place_open(place) => vec![Effect::ReadPlace(place, self.state.folder(s).path.clone())],
             Screen::Search => {
                 self.state.search.clear();

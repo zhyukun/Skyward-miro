@@ -169,7 +169,7 @@ impl Folder {
 
     /// How far `path` is scrolled as it takes this folder's place: where it
     /// was left, for a folder gone back up to; its top for any other.
-    fn scroll_for(&mut self, path: &str) -> f32 {
+    pub(super) fn scroll_for(&mut self, path: &str) -> f32 {
         let kept = self.left.iter().position(|(left, _)| left == path);
         let scroll = kept.map_or(0.0, |k| self.left[k].1);
         self.left.truncate(kept.unwrap_or(self.left.len()));
@@ -769,7 +769,7 @@ mod tests {
     #[test]
     fn the_candidate_views_list_the_same_folder_and_open_what_is_tapped() {
         let (f, i) = (fonts(), info());
-        for screen in [Screen::FilesList, Screen::FilesGrid, Screen::FilesTwin] {
+        for screen in [Screen::FilesList, Screen::FilesGrid] {
             let mut app = App::new(screen, W, H, PPD);
             app.state.data = Data::Open;
             app.set_files(
@@ -785,5 +785,26 @@ mod tests {
                 "{screen:?} opens the folder tapped"
             );
         }
+        // Each pane of the twin file manager lists and opens its own folder.
+        let mut app = App::new(Screen::FilesTwin, W, H, PPD);
+        app.state.data = Data::Open;
+        for side in 0..2 {
+            app.set_twin(
+                side,
+                "/sdcard".into(),
+                Ok(vec![entry("Download", folder(2)), entry("note.txt", FileKind::File)]),
+                LISTED,
+            );
+        }
+        app.state.twin.side = 0;
+        let frame = app.frame(&f, &i);
+        for side in 0..2 {
+            assert!(frame.hits.iter().any(|h| h.action == Action::TwinOpen(side, 0)), "pane {side} lists its folder");
+        }
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::TwinOpen(1, 0)),
+            [Effect::ReadTwin(1, "/sdcard/Download".into())],
+            "the pane tapped opens the folder in itself"
+        );
     }
 }

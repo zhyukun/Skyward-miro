@@ -337,6 +337,13 @@ fn list(app: &mut App, folder: String) -> Result<()> {
     Ok(())
 }
 
+/// Read a folder for one pane of the twin file manager, as it is now.
+fn list_twin(app: &mut App, side: usize, folder: String) -> Result<()> {
+    let files = read_folder(Path::new(&folder)).map_err(|e| format!("{e:#}"));
+    app.set_twin(side, folder, files, unix_now()?);
+    Ok(())
+}
+
 /// Read a folder of `place` to choose a file to install in, as it is now;
 /// `folder` is its path from the place's top.
 fn list_place(app: &mut App, place: Place, folder: String) -> Result<()> {
@@ -2727,6 +2734,7 @@ impl Pages<'_> {
                 self.decryptor = Some(Decryptor::start(job)?);
             }
             Effect::ReadDir(folder) => list(&mut self.app, folder)?,
+            Effect::ReadTwin(side, folder) => list_twin(&mut self.app, side, folder)?,
             Effect::ReadPlace(place, folder) => list_place(&mut self.app, place, folder)?,
             Effect::Paste { op, path, into, clash } => self.paste(op, path, into, clash, now)?,
             Effect::Delete(path) => {
