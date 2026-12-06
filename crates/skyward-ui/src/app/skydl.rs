@@ -2,6 +2,7 @@
 //! pieces at once.
 
 use super::*;
+use crate::app::own;
 
 /// How many pieces a download is taken in at once, as the page offers them.
 pub const PIECES: [u64; 5] = [1, 4, 8, 12, 16];
@@ -47,30 +48,22 @@ pub enum SkyDlEnd {
 /// How the pieces taken one at a time stand, as the download tells it.
 pub use skyward_net::segments::Progress as SkyProgress;
 
-pub const SKYDL_ADDRESS: Text = ["下载地址", "下載位址", "Address"];
-pub const SKYDL_PIECES: Text = ["同时分段", "同時分段", "Pieces at once"];
-pub const SKYDL_PIECE_ONE: Text = ["段", "段", "pieces"];
-pub const SKYDL_SAVE_TO: Text = ["保存到", "儲存到", "Save to"];
-pub const SKYDL_START: Text = ["开始下载", "開始下載", "Download"];
-pub const SKYDL_STOP: Text = ["停止下载", "停止下載", "Stop"];
-pub const SKYDL_STOPPING: Text = ["正在停止", "正在停止", "Stopping"];
-pub const SKYDL_AGAIN: Text = ["重新下载", "重新下載", "Download again"];
-pub const SKYDL_RESET: Text = ["换个地址", "換個位址", "Another address"];
-pub const SKYDL_DONE: Text = ["整份文件已下载完。", "整份檔案已下載完。", "The whole file is in."];
-pub const SKYDL_STOPPED: Text = ["已停止，已取到的部分留着，再下会接着取。", "已停止，已取到的部分留著，再下會接著取。", "Stopped. What came is kept, and goes on from there."];
-pub const SKYDL_GETTING: Text = ["正在连接…", "正在連線…", "Connecting…"];
-pub const SKYDL_HINT: Text = [
-    "文件名取自地址的最后一段；服务器不支持分段、或文件不到 4 MiB 时，自动退回单连接，断了也接着取。",
-    "檔名取自位址的最後一段；伺服器不支援分段、或檔案不到 4 MiB 時，自動退回單一連線，斷了也接著取。",
-    "The name comes from the last part of the address. A server that takes no ranges, or a file under 4 MiB, falls back to one connection, which carries on where it stopped.",
-];
-pub const SKYDL_NEED_ADDRESS: Text = ["先输入下载地址", "先輸入下載位址", "Type the address first"];
-pub const SKYDL_BAD_ADDRESS: Text = [
-    "地址要以 http:// 或 https:// 开头",
-    "位址要以 http:// 或 https:// 開頭",
-    "The address starts with http:// or https://",
-];
-pub const SKYDL_ALREADY: Text = ["已经有一个下载在进行了", "已經有一個下載在進行了", "A download is under way already"];
+pub const SKYDL_ADDRESS: Text = own("下载地址", "下載位址", "Address");
+pub const SKYDL_PIECES: Text = own("同时分段", "同時分段", "Pieces at once");
+pub const SKYDL_PIECE_ONE: Text = own("段", "段", "pieces");
+pub const SKYDL_SAVE_TO: Text = own("保存到", "儲存到", "Save to");
+pub const SKYDL_START: Text = own("开始下载", "開始下載", "Download");
+pub const SKYDL_STOP: Text = own("停止下载", "停止下載", "Stop");
+pub const SKYDL_STOPPING: Text = own("正在停止", "正在停止", "Stopping");
+pub const SKYDL_AGAIN: Text = own("重新下载", "重新下載", "Download again");
+pub const SKYDL_RESET: Text = own("换个地址", "換個位址", "Another address");
+pub const SKYDL_DONE: Text = own("整份文件已下载完。", "整份檔案已下載完。", "The whole file is in.");
+pub const SKYDL_STOPPED: Text = own("已停止，已取到的部分留着，再下会接着取。", "已停止，已取到的部分留著，再下會接著取。", "Stopped. What came is kept, and goes on from there.");
+pub const SKYDL_GETTING: Text = own("正在连接…", "正在連線…", "Connecting…");
+pub const SKYDL_HINT: Text = own("文件名取自地址的最后一段；服务器不支持分段、或文件不到 4 MiB 时，自动退回单连接，断了也接着取。", "檔名取自位址的最後一段；伺服器不支援分段、或檔案不到 4 MiB 時，自動退回單一連線，斷了也接著取。", "The name comes from the last part of the address. A server that takes no ranges, or a file under 4 MiB, falls back to one connection, which carries on where it stopped.");
+pub const SKYDL_NEED_ADDRESS: Text = own("先输入下载地址", "先輸入下載位址", "Type the address first");
+pub const SKYDL_BAD_ADDRESS: Text = own("地址要以 http:// 或 https:// 开头", "位址要以 http:// 或 https:// 開頭", "The address starts with http:// or https://");
+pub const SKYDL_ALREADY: Text = own("已经有一个下载在进行了", "已經有一個下載在進行了", "A download is under way already");
 
 impl State {
     /// Whether a file is being taken from an address.

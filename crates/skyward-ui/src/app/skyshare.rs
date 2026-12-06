@@ -3,6 +3,7 @@
 //! files without installing anything.
 
 use super::*;
+use crate::app::own;
 
 /// The folder under internal storage the shared files sit in, from its top.
 pub const SHARE_FOLDER: &str = "SkySend";
@@ -63,33 +64,17 @@ impl App {
     }
 }
 
-pub const SHARE_HEADING: Text = ["浏览器互传", "瀏覽器互傳", "Over a browser"];
-pub const SHARE_ADDRESS: Text = ["在电脑的浏览器里打开", "在電腦的瀏覽器裡開啟", "Open this in a browser"];
-pub const SHARE_SAVE_TO: Text = ["保存到", "儲存到", "Save to"];
-pub const SHARE_START: Text = ["开始互传", "開始互傳", "Share files"];
-pub const SHARE_STOP: Text = ["停止互传", "停止互傳", "Stop sharing"];
-pub const SHARE_JOIN_WLAN: Text = ["先去连上 Wi-Fi", "先去連上 Wi-Fi", "Join a Wi-Fi network"];
-pub const SHARE_OFF_NETWORK: Text = ["这台设备还没有连上网络", "這台裝置還沒有連上網路", "Not on a network yet"];
-pub const SHARE_HINT: Text = [
-    "同一个 Wi-Fi 下的手机和电脑都能打开这个地址：可以直接下载里面的文件，也可以上传文件进来，对方什么都不用装。",
-    "同一個 Wi-Fi 下的手機和電腦都能開啟這個位址：可以直接下載裡面的檔案，也可以上傳檔案進來，對方什麼都不用裝。",
-    "Any phone or computer on the same Wi-Fi can open this address, take the files in it, and give files to it. Nothing is installed on their side.",
-];
-pub const SHARE_ON_HINT: Text = [
-    "现在可以互传了：在电脑的浏览器里打开上面的地址即可。停止互传后地址就不再应答。",
-    "現在可以互傳了：在電腦的瀏覽器裡開啟上面的位址即可。停止互傳後位址就不再應答。",
-    "Sharing now: open the address above in a browser on the computer. Once sharing is stopped it answers no more.",
-];
-pub const SHARE_NEED_NETWORK: Text = [
-    "先把这台设备连上 Wi-Fi，电脑才找得到它。",
-    "先把這台裝置連上 Wi-Fi，電腦才找得到它。",
-    "Join a Wi-Fi network first, so the computer can find this device.",
-];
-pub const SHARE_FAILED: Text = [
-    "没能打开互传页面，8080 端口可能被占用了",
-    "沒能開啟互傳頁面，8080 埠可能被佔用了",
-    "The page did not open; port 8080 may be taken",
-];
+pub const SHARE_HEADING: Text = own("浏览器互传", "瀏覽器互傳", "Over a browser");
+pub const SHARE_ADDRESS: Text = own("在电脑的浏览器里打开", "在電腦的瀏覽器裡開啟", "Open this in a browser");
+pub const SHARE_SAVE_TO: Text = own("保存到", "儲存到", "Save to");
+pub const SHARE_START: Text = own("开始互传", "開始互傳", "Share files");
+pub const SHARE_STOP: Text = own("停止互传", "停止互傳", "Stop sharing");
+pub const SHARE_JOIN_WLAN: Text = own("先去连上 Wi-Fi", "先去連上 Wi-Fi", "Join a Wi-Fi network");
+pub const SHARE_OFF_NETWORK: Text = own("这台设备还没有连上网络", "這台裝置還沒有連上網路", "Not on a network yet");
+pub const SHARE_HINT: Text = own("同一个 Wi-Fi 下的手机和电脑都能打开这个地址：可以直接下载里面的文件，也可以上传文件进来，对方什么都不用装。", "同一個 Wi-Fi 下的手機和電腦都能開啟這個位址：可以直接下載裡面的檔案，也可以上傳檔案進來，對方什麼都不用裝。", "Any phone or computer on the same Wi-Fi can open this address, take the files in it, and give files to it. Nothing is installed on their side.");
+pub const SHARE_ON_HINT: Text = own("现在可以互传了：在电脑的浏览器里打开上面的地址即可。停止互传后地址就不再应答。", "現在可以互傳了：在電腦的瀏覽器裡開啟上面的位址即可。停止互傳後位址就不再應答。", "Sharing now: open the address above in a browser on the computer. Once sharing is stopped it answers no more.");
+pub const SHARE_NEED_NETWORK: Text = own("先把这台设备连上 Wi-Fi，电脑才找得到它。", "先把這台裝置連上 Wi-Fi，電腦才找得到它。", "Join a Wi-Fi network first, so the computer can find this device.");
+pub const SHARE_FAILED: Text = own("没能打开互传页面，8080 端口可能被占用了", "沒能開啟互傳頁面，8080 埠可能被佔用了", "The page did not open; port 8080 may be taken");
 
 #[cfg(test)]
 mod tests {
