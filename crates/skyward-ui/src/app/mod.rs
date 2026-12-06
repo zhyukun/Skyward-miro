@@ -46,6 +46,7 @@ mod keys;
 mod manager;
 mod mount;
 mod nav;
+mod partition;
 mod power;
 mod prefs;
 mod reboot;
@@ -69,6 +70,7 @@ pub use frame::*;
 pub use install::*;
 pub use manager::*;
 pub use mount::*;
+pub use partition::*;
 pub use prefs::*;
 pub use reboot::*;
 pub use relabel::*;
@@ -197,9 +199,12 @@ pub enum Screen {
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
     SkyExplorer,
-    /// Partitions created, changed and removed before anything is written:
-    /// what it is, and where it stands.
+    /// Every partition the phone's table names, as it was read, and a page
+    /// for one of them.
     Partition,
+    /// One partition of that table: the device it is, its size, and the
+    /// slot its name carries.
+    PartitionInfo,
     /// Files sent to and taken from the phones and computers around, by
     /// LocalSend: what it is, and where it stands.
     SkySend,
@@ -366,6 +371,8 @@ pub enum Action {
     StopRelabel,
     /// Open the page of the filesystem page's partition at this place.
     OpenFilesystem(usize),
+    /// Open the page of the partitions page's partition at this place.
+    OpenPartition(usize),
     /// Choose what to do to the partition that page shows.
     ChooseFs(FsChoice),
     /// Stop copying, moving or deleting.
@@ -566,6 +573,9 @@ pub enum Effect {
     /// Read the partitions for the filesystem page, which has just opened,
     /// telling them with [`App::set_filesystems`].
     ReadFilesystems,
+    /// Read every partition the phone's table names for the partitions
+    /// page, which has just opened, telling it with [`App::set_partitions`].
+    ReadPartitions,
     /// Do `action` to the filesystem page's partition by its name, telling
     /// how it goes with [`App::part_work_started`], [`App::part_listed`],
     /// [`App::part_at`], [`App::part_ended`] and [`App::part_work_ended`];

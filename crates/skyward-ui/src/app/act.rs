@@ -221,6 +221,10 @@ impl App {
                     return vec![Effect::StopRelabel];
                 }
             }
+            Action::OpenPartition(k) => {
+                self.state.part_chosen = k;
+                self.open(Screen::PartitionInfo);
+            }
             Action::OpenFilesystem(k) => {
                 self.state.fs_chosen = k;
                 self.state.fs_action = FsAction::Repair;

@@ -113,6 +113,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::SkyBrowser => sky_browser(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::Partition => partition(cx),
+        Screen::PartitionInfo => partition_info(cx),
         Screen::SkySend => sky_send(cx),
         Screen::SkyDownload => sky_download(cx),
         Screen::FlashMaster => flash_master(cx),
@@ -299,6 +300,7 @@ pub fn home(cx: &Ctx) -> Frame {
         Row::new(l.pick(["恢复", "還原", "Restore"])).icon(PURPLE, Icon::Restore),
         Row::new(l.pick(["挂载", "掛載", "Mount"])).icon(SLATE, Icon::Mount),
         Row::new(l.pick(DECRYPT)).icon(BLUE, Icon::Lock).trail(Trail::Value(fmt::data(l, &cx.state.data))),
+        Row::new(l.pick(TOOLBOX)).icon(BLUE, Icon::More),
     ]);
     out.extend(hits(&tools.rows, &[
         Action::Open(Screen::Install),
@@ -306,6 +308,7 @@ pub fn home(cx: &Ctx) -> Frame {
         Action::Open(Screen::Restore),
         Action::Open(Screen::Mount),
         Action::Open(Screen::Decrypt),
+        Action::Open(Screen::Toolbox),
     ]));
     y = tools.bottom + t.m.card_gap;
     let target = l.pick(REBOOT_TARGETS[cx.state.reboot].0);
@@ -2219,7 +2222,6 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(LOGS)).icon(ORANGE, Icon::Log),
         Row::new(l.pick(UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
-        Row::new(l.pick(TOOLBOX)).icon(BLUE, Icon::More),
     ]);
     let out = hits(&tools.rows, &[
         Action::Open(Screen::Files),
@@ -2228,7 +2230,6 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
         Action::Open(Screen::Update),
-        Action::Open(Screen::Toolbox),
     ]);
     Frame::new(t, c, out, l.pick(ADVANCED), top)
 }
@@ -2316,17 +2317,86 @@ pub fn sky_explorer(cx: &Ctx) -> Frame {
     )
 }
 
-/// Partitions laid out as changes held back until they are saved.
+const PART_TABLE: Text = ["分区表", "分割表", "The table"];
+const PART_DEVICE: Text = ["块设备", "區塊裝置", "Block device"];
+const PART_SIZE: Text = ["大小", "大小", "Size"];
+const PART_SLOT: Text = ["槽位", "槽位", "Slot"];
+const PART_READING: Text = ["正在读取分区表…", "正在讀取分割表…", "Reading the table…"];
+const PART_EMPTY: Text = ["这台设备的 by-name 目录里没有分区。", "這台裝置的 by-name 目錄裡沒有分割區。", "The phone's by-name folder names no partitions."];
+const PART_READ_ONLY: Text = [
+    "这一页只读：列出的都是真实分区，点开只看详情，不会写入任何一个字节。",
+    "這一頁唯讀：列出的都是真實分割區，點開只看詳情，不會寫入任何一個位元組。",
+    "Read-only: these are the phone's real partitions; a page only describes one and writes nothing.",
+];
+
+/// Every partition the phone's table names, as it was read: its name and
+/// how big it is, and the slot its name carries. One opens to say what
+/// device it is. Nothing on the page writes.
 pub fn partition(cx: &Ctx) -> Frame {
-    tool_page(
-        cx,
-        PARTITION_TOOL,
-        [
-            "把分区建、改、删先排好，全部改动都不写盘；点保存之后还要再等一段才让确认，期间可以取消；返回时也能选不保存就退出。",
-            "把分割區建、改、刪先排好，全部改動都不寫盤；點儲存之後還要再等一段才讓確認，期間可以取消；返回時也能選不儲存就退出。",
-            "Partitions created, changed and removed as a plan held back: nothing is written as the plan is made; saving waits a while before it can be confirmed, and can be given up; leaving the page can drop the plan.",
-        ],
-    )
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let title = l.pick(PARTITION_TOOL);
+    let top = t.m.content_top;
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let mut y = top;
+    match &s.partitions {
+        None => y = widgets::footnote(&mut c, t, f, y, l.pick(PART_READING)),
+        Some(Err(why)) => {
+            y = widgets::paragraph(&mut c, t, f, y, why);
+            y = widgets::footnote(&mut c, t, f, y + t.m.dp(14.0), l.pick(PART_READ_ONLY));
+        }
+        Some(Ok(rows)) if rows.is_empty() => y = widgets::footnote(&mut c, t, f, y, l.pick(PART_EMPTY)),
+        Some(Ok(rows)) => {
+            // The sizes are made before the rows that show them, which hold
+            // the words rather than the numbers.
+            let sizes: Vec<String> = rows.iter().map(|r| r.size.map_or_else(|| "-".to_string(), fmt::bytes)).collect();
+            let label = format!("{} {}", l.pick(PART_TABLE), rows.len());
+            y = widgets::section_first(&mut c, t, f, y, &label);
+            let listed: Vec<Row> = rows
+                .iter()
+                .enumerate()
+                .map(|(k, r)| {
+                    let row = Row::new(r.name.as_str()).icon(PURPLE, Icon::Layers);
+                    let row = match r.slot() {
+                        Some('b') => row.tag("B"),
+                        Some(_) => row.tag("A"),
+                        None => row,
+                    };
+                    row.trail(Trail::Value(sizes[k].as_str()))
+                })
+                .collect();
+            let block = widgets::list(&mut c, t, f, y, &listed);
+            let opens: Vec<Action> = (0..rows.len()).map(Action::OpenPartition).collect();
+            out = hits(&block.rows, &opens);
+            y = widgets::footnote(&mut c, t, f, block.bottom, l.pick(PART_READ_ONLY));
+        }
+    }
+    Frame::new(t, fit(c, t, y), out, title, top)
+}
+
+/// One partition of the table: the device it is, how big it is, and the
+/// slot its name carries.
+pub fn partition_info(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let title = l.pick(PARTITION_TOOL);
+    let top = t.m.content_top;
+    let mut c = long_page(cx);
+    let shown = s.partitions.as_ref().and_then(|rows| rows.as_ref().ok()).and_then(|rows| rows.get(s.part_chosen));
+    let Some(row) = shown else {
+        return Frame::new(t, page(cx), Vec::new(), title, top);
+    };
+    let size = match row.size {
+        Some(n) => fmt::bytes(n),
+        None => l.pick(["无法读取", "無法讀取", "Unreadable"]).to_string(),
+    };
+    let slot = match row.slot() {
+        Some(slot) => slot.to_uppercase().to_string(),
+        None => l.pick(["不分槽位", "不分槽位", "No slot"]).to_string(),
+    };
+    let items = [(l.pick(PART_DEVICE), row.device.clone()), (l.pick(PART_SIZE), size), (l.pick(PART_SLOT), slot)];
+    let mut y = widgets::info_card(&mut c, t, f, top, &items);
+    y = widgets::footnote(&mut c, t, f, y + t.m.dp(14.0), l.pick(PART_READ_ONLY));
+    Frame::new(t, fit(c, t, y), Vec::new(), title, top)
 }
 
 /// Files exchanged with the phones and computers around, by LocalSend.

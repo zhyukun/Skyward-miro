@@ -152,6 +152,11 @@ pub struct State {
     pub fs_action: FsAction,
     /// Work on whole partitions under way, or how it last ended.
     pub part_work: Option<PartWork>,
+    /// The phone's partitions, as the runtime last read them for the
+    /// partitions page, or why it could not; none until it has.
+    pub partitions: Option<Result<Vec<PartRow>, String>>,
+    /// Which of them the page for one shows.
+    pub part_chosen: usize,
     /// Where an update the system installed stands, as the runtime last
     /// read it.
     pub update: Standing,
@@ -255,6 +260,8 @@ impl Default for State {
             fs_chosen: 0,
             fs_action: FsAction::Repair,
             part_work: None,
+            partitions: None,
+            part_chosen: 0,
             update: Standing::None,
             wlan: None,
             joining: None,

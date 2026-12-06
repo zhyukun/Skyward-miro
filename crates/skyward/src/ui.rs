@@ -36,7 +36,7 @@ use skyward_sys::uevent;
 use skyward_systems::Who;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
-    FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
+    FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartRow, PartStop, Place,
     RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
     INSTALL_UNFINISHED, USB_DRIVE,
 };
@@ -805,6 +805,17 @@ fn read_filesystems() -> Result<Vec<FsRow>> {
         rows.push(FsRow { name: name.to_string(), mount_point: point.to_string(), filesystem, size, others });
     }
     Ok(rows)
+}
+
+/// The partitions the phone's table names, for the partitions page: each
+/// resolved to the block device its name points at, with the size the
+/// kernel gives it where it gives one.
+fn read_partitions() -> Result<Vec<PartRow>> {
+    let named = skyward_block::list_by_name(skyward_block::BY_NAME)?;
+    Ok(named
+        .into_iter()
+        .map(|p| PartRow { size: skyward_block::size_bytes(&p.path).ok(), device: p.path.display().to_string(), name: p.name })
+        .collect())
 }
 
 /// The filesystem page's partition `name` for its work: the data partition,
@@ -2574,6 +2585,7 @@ impl Pages<'_> {
             Effect::StopRelabel => self.relabeler.as_ref().context("there is no relabeling to stop")?.stop(),
             // Partitions that cannot be read are the page's to say.
             Effect::ReadFilesystems => self.app.set_filesystems(read_filesystems().map_err(|e| format!("{e:#}"))),
+            Effect::ReadPartitions => self.app.set_partitions(read_partitions().map_err(|e| format!("{e:#}"))),
             Effect::Filesystem { name, action } => self.filesystem(&name, action, now)?,
             Effect::Backup { parts, place, compress, verify } => self.back_up(parts, place, compress, verify, now)?,
             Effect::Restore { place, name, parts } => self.restore(place, &name, parts, now)?,
