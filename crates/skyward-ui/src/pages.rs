@@ -5,6 +5,8 @@ use crate::app::{
     BROWSE_PRIVATE, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
     BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
     BROWSE_OFFLINE, BROWSE_OFFLINE_CLOSED, BROWSE_OFFLINE_EMPTY, BROWSE_OFFLINE_NOTE, BROWSE_OFFLINE_WHY,
+    BROWSE_SITE_ADD, BROWSE_SITE_FORGET, BROWSE_SITE_IDENTITY_SAME, BROWSE_SITE_PRIVATE, BROWSE_SITE_READER,
+    BROWSE_SITES, BROWSE_SITES_EMPTY, BROWSE_SITES_NOTE, Site,
     BROWSE_PRIVACY, BROWSE_PRIVACY_PARA, BROWSE_TERMS, BROWSE_TERMS_PARA, BROWSE_IDENTITY, BROWSE_IDENTITY_NONE, BROWSE_SNIFF, BROWSE_SNIFF_EMPTY, BROWSE_SNIFF_NOTE, IDENTITIES, identity,
     BROWSE_MENU, BROWSE_TABS_EMPTY, ENGINES, BROWSE_TO_DOWNLOADS, MENU, MENU_COLS, MENU_PAGES, MENU_ROWS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
@@ -138,6 +140,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserIdentity => browser_identity(cx),
         Screen::BrowserSniff => browser_sniff(cx),
         Screen::BrowserOffline => browser_offline(cx),
+        Screen::BrowserSites => browser_sites(cx),
+        Screen::BrowserSite(k) => browser_site(cx, k),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2576,6 +2580,84 @@ pub fn browser_sniff(cx: &Ctx) -> Frame {
         }
     };
     Frame::new(t, fit(c, t, y), out, title, top)
+}
+
+/// The ways `site` is treated, in a line for the list that names it.
+fn site_ways(site: &Site, l: Lang) -> String {
+    let mut ways: Vec<String> = Vec::new();
+    match site.identity {
+        Some(worn) => ways.push(l.pick(identity(worn).name).to_string()),
+        None => ways.push(l.pick(BROWSE_SITE_IDENTITY_SAME).to_string()),
+    }
+    if site.reader {
+        ways.push(l.pick(BROWSE_SITE_READER).to_string());
+    }
+    if site.private {
+        ways.push(l.pick(BROWSE_SITE_PRIVATE).to_string());
+    }
+    ways.join(" · ")
+}
+
+/// The sites treated in ways of their own, each by the host its address
+/// names, and the button that keeps the site the bar shows.
+pub fn browser_sites(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(BROWSE_SITES);
+    let mut c = page(cx);
+    let top = m.content_top;
+    let says: Vec<String> = s.sites.iter().map(|site| site_ways(site, l)).collect();
+    let rows: Vec<Row> = s
+        .sites
+        .iter()
+        .zip(&says)
+        .map(|(site, says)| Row::new(site.host.as_str()).subtitle(says.as_str()).trail(Trail::Arrow))
+        .collect();
+    let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
+    let acts: Vec<Action> = (0..s.sites.len()).map(Action::SiteOpen).collect();
+    let mut out = hits(&list.rows, &acts);
+    let note = match s.sites.is_empty() {
+        true => widgets::footnote(&mut c, t, f, list.bottom + m.dp(8.0), l.pick(BROWSE_SITES_EMPTY)),
+        false => widgets::footnote(&mut c, t, f, list.bottom + m.dp(8.0), l.pick(BROWSE_SITES_NOTE)),
+    };
+    let add = widgets::button(&mut c, t, f, note + m.dp(12.0), l.pick(BROWSE_SITE_ADD));
+    out.push(Hit { rect: add, action: Action::SiteAdd });
+    Frame::new(t, fit(c, t, add.y + add.h), out, title, top)
+}
+
+/// One site's page: the identity its pages are asked for under, whether they
+/// are read with nothing around them, whether they are kept, and the button
+/// that treats it as any other site again.
+pub fn browser_site(cx: &Ctx, k: usize) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let Some(site) = s.sites.get(k) else {
+        let title = l.pick(BROWSE_SITES);
+        let mut c = page(cx);
+        return Frame::new(t, fit(c, t, m.content_top), Vec::new(), title, m.content_top);
+    };
+    let title = l.pick(BROWSE_SITES);
+    let mut c = page(cx);
+    let top = m.content_top;
+    let worn = match site.identity {
+        Some(which) => l.pick(identity(which).name),
+        None => l.pick(BROWSE_SITE_IDENTITY_SAME),
+    };
+    let rows = [
+        Row::new(l.pick(BROWSE_IDENTITY)).trail(Trail::Value(worn)),
+        Row::new(l.pick(BROWSE_SITE_READER)).trail(Trail::Check(site.reader)),
+        Row::new(l.pick(BROWSE_SITE_PRIVATE)).trail(Trail::Check(site.private)),
+    ];
+    // The host itself heads the page: the bar's title is a word the pages
+    // share, and this one is the site's own.
+    let head = widgets::section_first(&mut c, t, f, top, site.host.as_str());
+    let list = widgets::list(&mut c, t, f, head, &rows);
+    let out = hits(&list.rows, &[Action::SiteIdentity(k), Action::SiteReader(k), Action::SitePrivate(k)]);
+    let note = widgets::footnote(&mut c, t, f, list.bottom + m.dp(8.0), l.pick(BROWSE_SITES_NOTE));
+    let forget = widgets::button(&mut c, t, f, note + m.dp(12.0), l.pick(BROWSE_SITE_FORGET));
+    let mut out = out;
+    out.push(Hit { rect: forget, action: Action::SiteForget(k) });
+    Frame::new(t, fit(c, t, forget.y + forget.h), out, title, top)
 }
 
 /// The pages saved into the downloads, newest first, read without the

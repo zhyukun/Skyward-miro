@@ -875,6 +875,12 @@ impl App {
             Action::ClearDo => return self.browse_clear(now),
             Action::SniffGet(k) => return self.browse_sniff_get(k, now),
             Action::OfflineOpen(k) => return self.browse_offline(k),
+            Action::SiteAdd => return self.site_add(now),
+            Action::SiteOpen(k) => return self.act(Action::Open(Screen::BrowserSite(k)), now),
+            Action::SiteIdentity(k) => self.site_identity(k),
+            Action::SiteReader(k) => self.site_reader(k),
+            Action::SitePrivate(k) => self.site_private(k),
+            Action::SiteForget(k) => return self.site_forget(k, now),
             Action::IdentityPick(k) => {
                 if k < IDENTITIES.len() && self.state.identity != k {
                     self.state.identity = k;
@@ -970,6 +976,10 @@ impl App {
                     Some(MenuAct::Offline) => {
                         self.back(now);
                         return self.act(Action::Open(Screen::BrowserOffline), now);
+                    }
+                    Some(MenuAct::Sites) => {
+                        self.back(now);
+                        return self.act(Action::Open(Screen::BrowserSites), now);
                     }
                     Some(MenuAct::Look) => {
                         self.back(now);

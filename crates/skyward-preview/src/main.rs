@@ -13,7 +13,7 @@ use skyward_ui::app::{
     Action, Adding, App, Asked, BackupAt, BackupEnd, BackupEntry, BackupJob, BackupRefusal, Choice, Clip, Damage, Data, DownloadEnd,
     DlTask, DownloadJob, EraseStop, Field, FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Have, Held, Install, ItemEnd, JobEnd, Key,
     Keys,
-    MountFailure, MountRow, MassDisk, Part, PartKind, PartStop, Pick, Place, Region, Screen, SkyDlEnd, SkyProgress, SkywardEnd, SkywardJob,
+    MountFailure, MountRow, MassDisk, Part, PartKind, PartStop, Pick, Place, Region, Screen, Site, SkyDlEnd, SkyProgress, SkywardEnd, SkywardJob,
     SkywardStage, Source, State,
     SystemChoice, SystemsWork, TermEnd, Touch, UsbDrive, UsbLink, SCREEN_OFF, listed,
 };
@@ -458,7 +458,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 219] = [
+    let pages: [PageShot; 221] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1123,6 +1123,20 @@ fn main() -> Result<()> {
         }),
         ("245-take-browser-info-light", Screen::BrowserInfo, false, &|app| {
             app.browsed("https://bbs.gfan.com/forum-2-1.html".into(), Ok(read_page()));
+        }),
+        ("253-take-browser-sites-light", Screen::BrowserSites, false, &|app| {
+            app.state.browser.url = "https://bbs.gfan.com/forum-2-1.html".into();
+            app.state.sites = vec![
+                Site { host: "bbs.gfan.com".into(), identity: Some(2), reader: true, private: false },
+                Site::new("example.com"),
+            ];
+        }),
+        ("254-take-browser-site-light", Screen::BrowserSite(0), false, &|app| {
+            app.state.browser.url = "https://bbs.gfan.com/forum-2-1.html".into();
+            app.state.sites = vec![
+                Site { host: "bbs.gfan.com".into(), identity: Some(2), reader: true, private: false },
+                Site::new("example.com"),
+            ];
         }),
         ("252-take-browser-offline-light", Screen::BrowserOffline, false, &|app| {
             app.state.data = Data::Open;

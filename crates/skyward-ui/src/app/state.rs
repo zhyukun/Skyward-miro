@@ -252,6 +252,9 @@ pub struct State {
     pub offline_folder: String,
     /// The pages saved there, newest first, as last listed.
     pub offline: Vec<FileRow>,
+    /// The sites treated in ways of their own, in the order their pages were
+    /// added.
+    pub sites: Vec<Site>,
     /// Why there are none, where the folder could not be read.
     pub offline_why: Option<String>,
     /// The folder of internal storage a file to install is chosen in, its
@@ -461,6 +464,7 @@ impl Default for State {
             offline_folder: String::new(),
             offline: Vec::new(),
             offline_why: None,
+            sites: Vec::new(),
             traffic: Traffic::default(),
         }
     }

@@ -249,6 +249,9 @@ pub enum Screen {
     /// The pages saved into the downloads folder, to read again with the
     /// network down.
     BrowserOffline,
+    /// The sites treated in ways of their own, and the page of one of them.
+    BrowserSites,
+    BrowserSite(usize),
     BrowserPrivacy,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
@@ -592,6 +595,18 @@ pub enum Action {
     SniffGet(usize),
     /// Read the page saved at this place in the list.
     OfflineOpen(usize),
+    /// Keep the site the address bar names, and open its page.
+    SiteAdd,
+    /// Open the page of the site at this place in the list.
+    SiteOpen(usize),
+    /// Wear the next identity for the site at this place.
+    SiteIdentity(usize),
+    /// Read the site at this place in the reader, or not.
+    SiteReader(usize),
+    /// Keep the site at this place out of the history, or let it in again.
+    SitePrivate(usize),
+    /// Treat the site at this place as any other again.
+    SiteForget(usize),
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),

@@ -94,6 +94,41 @@ pub fn identity(which: usize) -> &'static Identity {
     &IDENTITIES[which.min(IDENTITIES.len() - 1)]
 }
 
+/// What a site is treated as, by the host its address names: the identity
+/// its pages are asked for under, whether they are read with nothing around
+/// them, and whether they are kept out of the history.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Site {
+    pub host: String,
+    /// The identity to ask it for pages under, or none to wear the one the
+    /// browser has on.
+    pub identity: Option<usize>,
+    pub reader: bool,
+    pub private: bool,
+}
+
+impl Site {
+    pub fn new(host: &str) -> Site {
+        Site { host: host.to_string(), identity: None, reader: false, private: false }
+    }
+
+    /// Whether it is treated in any way of its own, rather than as any
+    /// other site is.
+    pub fn of_its_own(&self) -> bool {
+        self.identity.is_some() || self.reader || self.private
+    }
+}
+
+/// The host `url` names, as a site is known by: no scheme, port or path,
+/// and in lower case.
+pub fn host_of(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let host = host.split(':').next().unwrap_or(host);
+    host.trim().trim_end_matches('.').to_ascii_lowercase()
+}
+
 /// The names a link ends with where it points at a file this machine can
 /// take and keep: archives, images, packages.
 const SNIFFABLE: [&str; 13] = ["zip", "7z", "rar", "tar", "gz", "xz", "zst", "img", "iso", "bin", "apk", "jar", "tgz"];
@@ -242,13 +277,15 @@ impl App {
         self.state.browser.url = whole.clone();
         self.state.browser.opening = true;
         self.refresh();
-        let ua = identity(self.state.identity).ua.to_string();
+        let ua = self.identity_for(&whole).ua.to_string();
         vec![Effect::Browse { url: whole, ua }]
     }
 
     /// The page the runtime read at `url`, or why it could not be.
     pub fn browsed(&mut self, url: String, page: Result<Page, String>) {
-        let private = self.state.private;
+        let site = self.site(&host_of(&url));
+        let private = self.state.private || site.is_some_and(|site| site.private);
+        let reader = site.is_some_and(|site| site.reader);
         let browser = &mut self.state.browser;
         browser.url = url.clone();
         browser.page = Some(page);
@@ -257,6 +294,9 @@ impl App {
             browser.history.push(url);
         }
         self.refresh();
+        if reader && self.screen() != Screen::BrowserReader {
+            self.open(Screen::BrowserReader);
+        }
     }
 }
 
@@ -270,6 +310,74 @@ impl App {
         };
         self.say(self.state.lang.pick(said), now);
         self.refresh();
+    }
+
+    /// The site `host` is treated as, if it is kept.
+    pub fn site(&self, host: &str) -> Option<&Site> {
+        self.state.sites.iter().find(|site| site.host == host)
+    }
+
+    /// The identity a page at `url` is asked for under: its site's where one
+    /// is kept for it, and the browser's own where not.
+    pub fn identity_for(&self, url: &str) -> &'static Identity {
+        match self.site(&host_of(url)).and_then(|site| site.identity) {
+            Some(k) => identity(k),
+            None => identity(self.state.identity),
+        }
+    }
+
+    /// Keep the site the address bar names, and open its page; the site is
+    /// kept as any other is until it is said otherwise.
+    pub(super) fn site_add(&mut self, now: u64) -> Vec<Effect> {
+        let host = host_of(&self.state.browser.url);
+        if host.is_empty() {
+            self.say(self.state.lang.pick(BROWSE_SITE_NEED_ADDRESS), now);
+            return Vec::new();
+        }
+        if self.site(&host).is_none() {
+            self.state.sites.push(Site::new(&host));
+        }
+        let at = self.state.sites.iter().position(|site| site.host == host).unwrap_or(0);
+        self.refresh();
+        self.act(Action::Open(Screen::BrowserSite(at)), now)
+    }
+
+    /// Wear the next identity for the site at `k`, going back to the
+    /// browser's own after the last.
+    pub(super) fn site_identity(&mut self, k: usize) {
+        if let Some(site) = self.state.sites.get_mut(k) {
+            site.identity = match site.identity {
+                None => Some(0),
+                Some(worn) if worn + 1 < IDENTITIES.len() => Some(worn + 1),
+                Some(_) => None,
+            };
+            self.refresh();
+        }
+    }
+
+    /// Read the site at `k` in the reader, or not.
+    pub(super) fn site_reader(&mut self, k: usize) {
+        if let Some(site) = self.state.sites.get_mut(k) {
+            site.reader = !site.reader;
+            self.refresh();
+        }
+    }
+
+    /// Keep the site at `k` out of the history, or let it in again.
+    pub(super) fn site_private(&mut self, k: usize) {
+        if let Some(site) = self.state.sites.get_mut(k) {
+            site.private = !site.private;
+            self.refresh();
+        }
+    }
+
+    /// Treat the site at `k` as any other again, and put its page away.
+    pub(super) fn site_forget(&mut self, k: usize, now: u64) -> Vec<Effect> {
+        if k < self.state.sites.len() {
+            self.state.sites.remove(k);
+            self.say(self.state.lang.pick(BROWSE_SITE_GONE), now);
+        }
+        self.back(now)
     }
 
     /// The runtime listed `folder` of the downloads for the offline page, or
@@ -373,6 +481,26 @@ pub const BROWSE_SNIFF_NOTE: Text = own(
     "The archives, images and packages the page names are listed here; a row hands that file to the downloads, which keep it in Download."
 );
 pub const BROWSE_SNIFF_STARTED: Text = own("已放进下载，存成 ", "已放進下載，存成 ", "Handed to the downloads as ");
+
+/// The pages whose sites are treated in ways of their own.
+pub const BROWSE_SITES: Text = own("网站设定", "網站設定", "Site settings");
+pub const BROWSE_SITES_NOTE: Text = own(
+    "这里每一项只对那一个网站生效，别的网站照旧。",
+    "這裡每一項只對那一個網站生效，別的網站照舊。",
+    "Each of these holds for that one site; every other site is treated as before."
+);
+pub const BROWSE_SITES_EMPTY: Text = own(
+    "还没有单独对待的网站。打开一个网页，再点下面的按钮，它就加进来。",
+    "還沒有單獨對待的網站。打開一個網頁，再點下面的按鈕，它就加進來。",
+    "No site is treated in a way of its own yet. Open a page, then touch the button below to add its site."
+);
+pub const BROWSE_SITE_ADD: Text = own("把当前网站加进来", "把目前網站加進來", "Add this site");
+pub const BROWSE_SITE_NEED_ADDRESS: Text = own("先打开一个网页，再加进来。", "先開啟一個網頁，再加進來。", "Open a page first, then add its site.");
+pub const BROWSE_SITE_IDENTITY_SAME: Text = own("跟浏览器一样", "跟瀏覽器一樣", "As the browser is");
+pub const BROWSE_SITE_READER: Text = own("用阅读模式打开", "用閱讀模式開啟", "Open in the reader");
+pub const BROWSE_SITE_PRIVATE: Text = own("不记进历史", "不記進歷史", "Keep out of the history");
+pub const BROWSE_SITE_FORGET: Text = own("不再单独对待", "不再單獨對待", "Treat it as any other site");
+pub const BROWSE_SITE_GONE: Text = own("这个网站不再单独对待了", "這個網站不再單獨對待了", "That site is treated as any other again");
 
 /// The page that reads the pages saved into the downloads again.
 pub const BROWSE_OFFLINE: Text = own("离线页面", "離線頁面", "Offline pages");
@@ -712,6 +840,128 @@ mod tests {
             "and it goes into the downloads folder"
         );
         assert_eq!(toast(&app), Some(format!("已放进下载，存成 Example.html").as_str()));
+    }
+
+    #[test]
+    fn a_host_is_read_from_an_address() {
+        assert_eq!(host_of("https://BBS.Gfan.com:8443/forum-2-1.html?x=1"), "bbs.gfan.com", "no scheme, port or path");
+        assert_eq!(host_of("http://user@example.com/a"), "example.com", "and no name before an at sign");
+        assert_eq!(host_of("example.com/a"), "example.com", "an address typed without a scheme");
+        assert_eq!(host_of(""), "");
+    }
+
+    #[test]
+    fn a_site_kept_asks_for_its_pages_under_its_own_identity() {
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.state.browser.url = "http://example.com".into();
+        app.state.sites = vec![Site { host: "example.com".into(), identity: Some(2), reader: false, private: false }];
+        app.state.identity = 0;
+        assert_eq!(
+            app.browse_to("http://example.com/a".into()),
+            vec![Effect::Browse { url: "http://example.com/a".into(), ua: identity(2).ua.into() }],
+            "the site's identity, not the browser's"
+        );
+        assert_eq!(
+            app.browse_to("http://other.example/b".into()),
+            vec![Effect::Browse { url: "http://other.example/b".into(), ua: identity(0).ua.into() }],
+            "and any other site is asked for under the browser's own"
+        );
+    }
+
+    #[test]
+    fn a_site_kept_out_of_the_history_leaves_none() {
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.state.sites = vec![Site { host: "example.com".into(), identity: None, reader: false, private: true }];
+        app.browsed("http://example.com/a".into(), Ok(page()));
+        assert!(app.state.browser.history.is_empty(), "the site's pages are not kept");
+        app.browsed("http://other.example/b".into(), Ok(page()));
+        assert_eq!(app.state.browser.history, ["http://other.example/b"], "others still are");
+    }
+
+    #[test]
+    fn a_site_read_in_the_reader_opens_it() {
+        let mut app = App::new(Screen::BrowserMin, W, H, PPD);
+        app.state.sites = vec![Site { host: "example.com".into(), identity: None, reader: true, private: false }];
+        app.browsed("http://example.com/a".into(), Ok(page()));
+        assert_eq!(app.screen(), Screen::BrowserReader, "the page is read with nothing around it");
+    }
+
+    #[test]
+    fn the_site_added_is_the_one_the_bar_names() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserSites, W, H, PPD);
+        app.state.browser.url = "https://bbs.gfan.com/forum-2-1.html".into();
+        app.refresh();
+        let fx = tap(&mut app, &f, &i, Action::SiteAdd);
+        assert!(fx.is_empty(), "no work for the runtime");
+        assert_eq!(app.state.sites.len(), 1);
+        assert_eq!(app.state.sites[0].host, "bbs.gfan.com");
+        assert_eq!(app.screen(), Screen::BrowserSite(0), "and its page is opened");
+    }
+
+    #[test]
+    fn adding_the_same_site_again_keeps_one() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserSites, W, H, PPD);
+        app.state.browser.url = "http://example.com/a".into();
+        app.refresh();
+        tap(&mut app, &f, &i, Action::SiteAdd);
+        // The site's page was opened over the list; the list is gone back to
+        // before the same site is added again.
+        app.open(Screen::BrowserSites);
+        app.state.browser.url = "http://example.com/b".into();
+        app.refresh();
+        tap(&mut app, &f, &i, Action::SiteAdd);
+        assert_eq!(app.state.sites.len(), 1, "one site, listed once");
+    }
+
+    #[test]
+    fn a_site_s_identity_goes_round_and_back() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserSite(0), W, H, PPD);
+        app.state.sites = vec![Site::new("example.com")];
+        app.refresh();
+        tap(&mut app, &f, &i, Action::SiteIdentity(0));
+        assert_eq!(app.state.sites[0].identity, Some(0), "the first identity");
+        for _ in 1..IDENTITIES.len() {
+            tap(&mut app, &f, &i, Action::SiteIdentity(0));
+        }
+        assert_eq!(app.state.sites[0].identity, Some(IDENTITIES.len() - 1), "the last");
+        tap(&mut app, &f, &i, Action::SiteIdentity(0));
+        assert_eq!(app.state.sites[0].identity, None, "and back to the browser's own");
+    }
+
+    #[test]
+    fn a_site_forgotten_is_treated_as_any_other() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserSites, W, H, PPD);
+        app.state.sites = vec![Site::new("example.com"), Site::new("other.example")];
+        app.open(Screen::BrowserSite(0));
+        app.refresh();
+        tap(&mut app, &f, &i, Action::SiteForget(0));
+        assert_eq!(app.state.sites.len(), 1, "the site is let go");
+        assert_eq!(app.state.sites[0].host, "other.example", "and the other stays");
+        assert_eq!(app.screen(), Screen::BrowserSites, "the page is put away");
+    }
+
+    #[test]
+    fn the_menu_s_site_cell_lists_the_sites() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.browsed("http://example.com".into(), Ok(page()));
+        app.open(Screen::BrowserMenu);
+        app.refresh();
+        let k = MENU
+            .iter()
+            .enumerate()
+            .flat_map(|(r, row)| row.iter().enumerate().map(move |(c, item)| (r * MENU_COLS + c, item)))
+            .find(|(_, item)| matches!(item.act, MenuAct::Sites))
+            .expect("a site settings cell in the menu")
+            .0;
+        app.state.menu_page = k / (MENU_COLS * MENU_ROWS);
+        app.refresh();
+        tap(&mut app, &f, &i, Action::MenuDo(k));
+        assert_eq!(app.screen(), Screen::BrowserSites, "the cell opens the list");
     }
 
     /// A file in the downloads, as the runtime lists one.

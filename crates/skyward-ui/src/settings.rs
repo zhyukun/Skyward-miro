@@ -5,7 +5,7 @@
 //! a time zone by its name in the tz database, a part or a place by its
 //! name, so a later version that lists them otherwise reads them the same.
 
-use crate::app::{Look, Place, State, SystemZone, ENGINES, IDENTITIES, SCREEN_OFF, TIME_ZONES};
+use crate::app::{Look, Place, Site, State, SystemZone, ENGINES, IDENTITIES, SCREEN_OFF, TIME_ZONES};
 use crate::Lang;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -92,7 +92,25 @@ pub struct Browser {
     pub identity: usize,
     /// How the address bar is drawn.
     pub bar: Bar,
+    /// The sites treated in ways of their own, the newest first.
+    pub sites: Vec<SiteKept>,
 }
+
+/// One site as it is kept: the identity its pages are asked for under, and
+/// whether they are read in the reader and kept out of the history.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SiteKept {
+    pub host: String,
+    /// A place in [`IDENTITIES`], or none to wear the browser's own.
+    pub identity: Option<usize>,
+    pub reader: bool,
+    pub private: bool,
+}
+
+/// How many sites are kept; the ones added first go when the list is
+/// longer.
+pub const SITES_KEPT: usize = 100;
 
 /// The address bar's look, as the look page's sliders set it: each from 0
 /// at its left end to 1.
@@ -108,7 +126,7 @@ pub struct Bar {
 
 impl Default for Browser {
     fn default() -> Self {
-        Browser { history: Vec::new(), bookmarks: Vec::new(), engine: 0, identity: 0, bar: Bar::default() }
+        Browser { history: Vec::new(), bookmarks: Vec::new(), engine: 0, identity: 0, bar: Bar::default(), sites: Vec::new() }
     }
 }
 
@@ -270,6 +288,12 @@ impl Settings {
                     wide: state.look.wide,
                     face: state.look.face,
                 },
+                sites: state
+                    .sites
+                    .iter()
+                    .take(SITES_KEPT)
+                    .map(|site| SiteKept { host: site.host.clone(), identity: site.identity, reader: site.reader, private: site.private })
+                    .collect(),
             },
             extra: serde_json::Map::new(),
         }
@@ -353,6 +377,19 @@ impl Settings {
         state.browser.bookmarks = addresses(&self.browser.bookmarks, BOOKMARKS_KEPT);
         state.engine = self.browser.engine.min(ENGINES.len() - 1);
         state.identity = self.browser.identity.min(IDENTITIES.len() - 1);
+        state.sites = self
+            .browser
+            .sites
+            .iter()
+            .take(SITES_KEPT)
+            .filter(|site| known_host(&site.host))
+            .map(|site| Site {
+                host: site.host.to_ascii_lowercase(),
+                identity: site.identity.map(|k| k.min(IDENTITIES.len() - 1)),
+                reader: site.reader,
+                private: site.private,
+            })
+            .collect();
         let bar = &self.browser.bar;
         let now = &state.look;
         state.look = Look {
@@ -368,6 +405,14 @@ impl Settings {
 /// The names of those of `all` that are `ticked`.
 fn names(ticked: &[bool], all: &[&str]) -> Vec<String> {
     all.iter().zip(ticked).filter(|&(_, &on)| on).map(|(name, _)| name.to_string()).collect()
+}
+
+/// Whether `host` reads as one a site is known by: a name with no room,
+/// scheme, port or path in it.
+fn known_host(host: &str) -> bool {
+    !host.is_empty()
+        && !host.contains("://")
+        && !host.chars().any(|c| c.is_whitespace() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
 }
 
 /// The last `most` of `addresses`, as the history keeps them: what is kept
@@ -656,6 +701,19 @@ mod tests {
     }
 
     #[test]
+    fn the_sites_treated_of_their_own_go_round_through_the_file() {
+        let mut state = State::default();
+        state.sites = vec![
+            Site { host: "bbs.gfan.com".into(), identity: Some(2), reader: true, private: false },
+            Site::new("example.com"),
+        ];
+        let kept = Settings::read(&Settings::of(&state).text()).unwrap();
+        let mut back = State::default();
+        kept.apply(&mut back);
+        assert_eq!(back.sites, state.sites, "each site with the ways it is treated");
+    }
+
+    #[test]
     fn a_browser_file_naming_more_than_the_pages_offer_keeps_what_they_do() {
         let kept = Settings {
             browser: Browser {
@@ -666,6 +724,10 @@ mod tests {
                 engine: 9,
                 identity: 9,
                 bar: Bar { round: 3.0, solid: -1.0, edge: 0.4, ..Bar::default() },
+                sites: vec![
+                    SiteKept { host: "EXAMPLE.com".into(), identity: Some(9), reader: true, private: true },
+                    SiteKept { host: "not a host/with a path".into(), ..SiteKept::default() },
+                ],
             },
             ..Settings::default()
         };
@@ -678,6 +740,10 @@ mod tests {
         assert_eq!((state.engine, state.identity), (ENGINES.len() - 1, IDENTITIES.len() - 1), "a place among those offered");
         assert_eq!((state.look.round, state.look.solid), (start.look.round, start.look.solid), "and a slider where it was");
         assert_eq!(state.look.edge, 0.4);
+        assert_eq!(state.sites.len(), 1, "a host is kept, anything else is not");
+        assert_eq!(state.sites[0].host, "example.com", "in lower case");
+        assert_eq!(state.sites[0].identity, Some(IDENTITIES.len() - 1), "a place among those offered");
+        assert!(state.sites[0].reader && state.sites[0].private);
     }
 
     #[test]

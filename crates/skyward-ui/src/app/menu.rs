@@ -19,6 +19,8 @@ pub enum MenuAct {
     Sniff,
     /// The page that lists the pages saved in the downloads.
     Offline,
+    /// The page that lists the sites treated in ways of their own.
+    Sites,
     /// The page whose sliders shape the address bar.
     Look,
     /// The group of the settings that says what this build is.
@@ -89,7 +91,7 @@ pub const MENU: [[MenuItem; MENU_COLS]; MENU_PAGES * MENU_ROWS] = [
     ],
     [
         MenuItem { name: own("标记广告", "標記廣告", "Mark ad"), act: MenuAct::Soon },
-        MenuItem { name: own("网站设定", "網站設定", "Site settings"), act: MenuAct::Soon },
+        MenuItem { name: own("网站设定", "網站設定", "Site settings"), act: MenuAct::Sites },
         MenuItem { name: own("浏览器标识", "瀏覽器識別", "Identity"), act: MenuAct::Identity },
         MenuItem { name: own("清除数据", "清除資料", "Clear data"), act: MenuAct::Clear },
         MenuItem { name: own("关闭", "關閉", "Close"), act: MenuAct::Close },
