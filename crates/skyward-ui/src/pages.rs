@@ -4,7 +4,7 @@ use crate::app::{
     BROWSE_CLEAR_HISTORY, BROWSE_CLEAR_NOTE, BROWSE_DOWNLOADS, BROWSE_DOWNLOADS_EMPTY,
     BROWSE_PRIVATE, BROWSE_DROP, BROWSE_EMPTY, BROWSE_HINT, BROWSE_HISTORY,
     BROWSE_HISTORY_EMPTY, BROWSE_KEEP, BROWSE_LINKS, BROWSE_LOADING, BROWSE_OPEN, BROWSE_OPEN_READER, BROWSE_READING,
-    BROWSE_PRIVACY, BROWSE_PRIVACY_PARA, BROWSE_TERMS, BROWSE_TERMS_PARA,
+    BROWSE_PRIVACY, BROWSE_PRIVACY_PARA, BROWSE_TERMS, BROWSE_TERMS_PARA, BROWSE_IDENTITY, BROWSE_IDENTITY_NONE, IDENTITIES, identity,
     BROWSE_MENU, BROWSE_TABS_EMPTY, ENGINES, BROWSE_TO_DOWNLOADS, MENU, MENU_COLS, MENU_PAGES, MENU_ROWS, Check, ClashChoice, Confirm, DATA_PART, DATA_PARTITION, DOWNLOADS,
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
@@ -134,6 +134,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BrowserClear => browser_clear(cx),
         Screen::BrowserTerms => browser_terms(cx),
         Screen::BrowserPrivacy => browser_privacy(cx),
+        Screen::BrowserIdentity => browser_identity(cx),
         Screen::SkyExplorer => sky_explorer(cx),
         Screen::FilesTwin => files_twin(cx),
         Screen::FilesList => files_list(cx),
@@ -2553,6 +2554,37 @@ fn browse_segments(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, names: &[&str],
     rects
 }
 
+/// The identities a site can be told this browser is: the one worn
+/// ticked, and the line under them saying what it sends.
+pub fn browser_identity(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(BROWSE_IDENTITY);
+    let mut c = page(cx);
+    let top = m.content_top;
+    let rows: Vec<Row> = IDENTITIES
+        .iter()
+        .enumerate()
+        .map(|(k, one)| Row::new(l.pick(one.name)).trail(Trail::Check(k == s.identity)))
+        .collect();
+    let list = widgets::list(&mut c, t, f, top + m.dp(4.0), &rows);
+    let out = hits(&list.rows, &[
+        Action::IdentityPick(0),
+        Action::IdentityPick(1),
+        Action::IdentityPick(2),
+        Action::IdentityPick(3),
+        Action::IdentityPick(4),
+    ]);
+    // What the one worn sends, so that the choice is not a name alone.
+    let worn = identity(s.identity).ua;
+    let said = match worn.is_empty() {
+        true => l.pick(BROWSE_IDENTITY_NONE).to_string(),
+        false => worn.to_string(),
+    };
+    let y = widgets::footnote(&mut c, t, f, list.bottom + m.dp(8.0), &said);
+    Frame::new(t, fit(c, t, y), out, title, top)
+}
+
 /// What the browser is taken as, in the words it keeps to: short, and
 /// true of this build rather than copied from the stock browser.
 pub fn browser_terms(cx: &Ctx) -> Frame {
@@ -2680,7 +2712,7 @@ pub fn browser_set(cx: &Ctx, group: usize) -> Frame {
                 Row::new(l.pick(own("广告拦截", "廣告攔截", "Ad blocking"))).trail(Trail::Value(yes)),
                 Row::new(l.pick(own("嗅探按钮", "嗅探按鈕", "Sniff button"))).trail(Trail::Value(no)),
                 Row::new(l.pick(own("返回手势翻页", "返回手勢翻頁", "Swipe to go back"))).trail(Trail::Value(yes)),
-                Row::new(l.pick(own("浏览器标识", "瀏覽器識別", "Identity"))).trail(Trail::Value(l.pick(own("默认", "預設", "Default")))),
+                Row::new(l.pick(own("浏览器标识", "瀏覽器識別", "Identity"))).trail(Trail::Value(l.pick(identity(s.identity).name))),
                 Row::new(l.pick(own("自定义 CSS", "自訂 CSS", "Custom CSS"))).trail(Trail::Value(none)),
             ],
             vec![Action::SetRow(0), Action::SetRow(1), Action::SetRow(2), Action::SetRow(3), Action::SetRow(4)],

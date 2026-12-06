@@ -80,6 +80,8 @@ pub struct State {
     pub lists: usize,
     /// Which page of the browser's menu shows.
     pub menu_page: usize,
+    /// Which identity the browser wears when it asks a site for a page.
+    pub identity: usize,
     /// 隐身: the pages read go no further than the screen, and none of
     /// them is kept as history.
     pub private: bool,
@@ -337,6 +339,7 @@ impl Default for State {
             clipboard: String::new(),
             lists: 0,
             menu_page: 0,
+            identity: 0,
             private: false,
             clear: [true, false, false, false],
             set_choice: None,

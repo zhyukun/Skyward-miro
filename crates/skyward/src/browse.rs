@@ -15,9 +15,9 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn start(url: String, servers: Servers) -> Result<Worker> {
+    pub fn start(url: String, servers: Servers, ua: String) -> Result<Worker> {
         let worker = skyward_sys::worker::Worker::start("browse", move |teller| {
-            let page = browse::open(&http::agent(servers.clone()), &url).map_err(|e| format!("{e:#}"));
+            let page = browse::open(&http::agent(servers.clone()), &url, &ua).map_err(|e| format!("{e:#}"));
             teller.tell(Event::Fetched(url, page));
         })?;
         Ok(Worker { worker })

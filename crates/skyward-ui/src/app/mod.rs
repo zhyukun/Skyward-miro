@@ -244,6 +244,7 @@ pub enum Screen {
     BrowserInfo,
     BrowserClear,
     BrowserTerms,
+    BrowserIdentity,
     BrowserPrivacy,
     /// Files worked with as a file manager does: what it is, and where it
     /// stands.
@@ -581,6 +582,8 @@ pub enum Action {
     ClearPick(usize),
     /// Clear what the page has ticked.
     ClearDo,
+    /// Wear the identity at this place in the list.
+    IdentityPick(usize),
     /// Tick or untick the disk at this place in the mass storage page's
     /// list, to hand to the computer.
     MassPick(usize),
@@ -694,7 +697,7 @@ pub enum Effect {
     TwinRemove { paths: Vec<String> },
     /// Read the page at this address for the browser pages, telling it with
     /// [`App::browsed`].
-    Browse(String),
+    Browse { url: String, ua: String },
     /// List the folder at this path from the top of a place, to choose a
     /// file to install in, telling what it holds with [`App::set_place`].
     ReadPlace(Place, String),

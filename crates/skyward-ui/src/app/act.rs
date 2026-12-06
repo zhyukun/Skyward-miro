@@ -873,6 +873,13 @@ impl App {
                 return Vec::new();
             }
             Action::ClearDo => return self.browse_clear(now),
+            Action::IdentityPick(k) => {
+                if k < IDENTITIES.len() && self.state.identity != k {
+                    self.state.identity = k;
+                    self.refresh();
+                }
+                return self.back(now);
+            }
             Action::Soon => {
                 self.say(l.pick(BROWSE_SOON), now);
                 return Vec::new();
@@ -909,6 +916,7 @@ impl App {
                     (0, 0) => self.act(Action::SetChoice(k), now),
                     (0, 2) => self.act(Action::Open(Screen::SkyDownload), now),
                     (1, 0) => self.act(Action::Open(Screen::BrowserLook), now),
+                    (3, 3) => self.act(Action::Open(Screen::BrowserIdentity), now),
                     (4, 1) => self.act(Action::Open(Screen::BrowserTerms), now),
                     (4, 2) => self.act(Action::Open(Screen::BrowserPrivacy), now),
                     (4, 3) => self.act(Action::Open(Screen::License), now),
@@ -948,6 +956,10 @@ impl App {
                     Some(MenuAct::Clear) => {
                         self.back(now);
                         return self.act(Action::Open(Screen::BrowserClear), now);
+                    }
+                    Some(MenuAct::Identity) => {
+                        self.back(now);
+                        return self.act(Action::Open(Screen::BrowserIdentity), now);
                     }
                     Some(MenuAct::Bookmark) => return self.act(Action::BookmarkAdd, now),
                     Some(MenuAct::Copy) => return self.act(Action::ClipCopy, now),

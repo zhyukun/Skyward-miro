@@ -55,6 +55,45 @@ pub const ENGINES: [Engine; 4] = [
     Engine { name: own("DuckDuckGo", "DuckDuckGo", "DuckDuckGo"), query: "https://duckduckgo.com/?q=" },
 ];
 
+/// What a site is told this browser is.
+pub struct Identity {
+    /// The name the page shows it by.
+    pub name: Text,
+    /// The identity itself, sent as `User-Agent`; none is sent when it is
+    /// empty.
+    pub ua: &'static str,
+}
+
+/// The identities the browser can wear, the first one being its own.
+pub const IDENTITIES: [Identity; 5] = [
+    Identity {
+        name: own("Skyward", "Skyward", "Skyward"),
+        ua: "Mozilla/5.0 (Linux; Android 14; Skyward) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    },
+    Identity {
+        name: own("安卓手机", "安卓手機", "Android phone"),
+        ua: "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    },
+    Identity {
+        name: own("桌面 Chrome", "桌面 Chrome", "Desktop Chrome"),
+        ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    },
+    Identity {
+        name: own("iPad", "iPad", "iPad"),
+        ua: "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+    },
+    Identity {
+        name: own("不发送", "不送出", "None"),
+        ua: "",
+    },
+];
+
+/// The identity at `which`, for the page that lists them and the address
+/// bar that names it.
+pub fn identity(which: usize) -> &'static Identity {
+    &IDENTITIES[which.min(IDENTITIES.len() - 1)]
+}
+
 /// Whether what was typed is an address rather than words to look up: it
 /// names a scheme, or holds a dot and no room between its parts.
 pub fn is_address(typed: &str) -> bool {
@@ -161,7 +200,8 @@ impl App {
         self.state.browser.url = whole.clone();
         self.state.browser.opening = true;
         self.refresh();
-        vec![Effect::Browse(whole)]
+        let ua = identity(self.state.identity).ua.to_string();
+        vec![Effect::Browse { url: whole, ua }]
     }
 
     /// The page the runtime read at `url`, or why it could not be.
@@ -237,6 +277,10 @@ pub const BROWSE_OPEN_READER: Text = own("在阅读页看全文和链接", "在�
 pub const BROWSE_PRIVATE: Text = own("隐身", "隱身", "Private");
 pub const BROWSE_PRIVATE_ON: Text = own("隐身已开，读过的页不再记进历史", "隱身已開，讀過的頁不再記進歷史", "Private is on: the pages read are not kept");
 pub const BROWSE_PRIVATE_OFF: Text = own("隐身已关", "隱身已關", "Private is off");
+/// The page that picks what a site is told this browser is.
+pub const BROWSE_IDENTITY: Text = own("浏览器标识", "瀏覽器識別", "Identity");
+pub const BROWSE_IDENTITY_NONE: Text = own("不发送标识，网站只看到地址和这一次访问。", "不送出識別，網站只看到位址和這一次造訪。", "No identity is sent: the site sees the address, and the visit.");
+
 /// What the browser is taken as, in the words this build keeps to.
 pub const BROWSE_TERMS: Text = own("使用协议", "使用條款", "Terms");
 pub const BROWSE_TERMS_PARA: [Text; 3] = [
@@ -333,7 +377,7 @@ mod tests {
         let mut app = App::new(Screen::BrowserMin, W, H, PPD);
         app.state.wlan = Some(connected("Skyward"));
         app.state.browser.url = "example.com".into();
-        assert_eq!(tap(&mut app, &f, &i, Action::BrowseStart), vec![Effect::Browse("http://example.com".into())]);
+        assert_eq!(tap(&mut app, &f, &i, Action::BrowseStart), vec![Effect::Browse { url: "http://example.com".into(), ua: identity(0).ua.into() }]);
         assert!(app.state.browser.opening, "the page is being read");
         app.browsed("http://example.com".into(), Ok(page()));
         assert!(!app.state.browser.opening);
@@ -456,6 +500,27 @@ mod tests {
         tap(&mut app, &f, &i, Action::ClearDo);
         assert_eq!(app.screen(), Screen::BrowserClear, "the page stays");
         assert_eq!(toast(&app), Some("一项都没选"));
+    }
+
+    #[test]
+    fn the_identity_picked_is_the_one_a_page_is_asked_for_under() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::BrowserReader, W, H, PPD);
+        app.open(Screen::BrowserIdentity);
+        app.refresh();
+        tap(&mut app, &f, &i, Action::IdentityPick(2));
+        assert_eq!(app.state.identity, 2, "the third identity is worn");
+        assert_ne!(app.screen(), Screen::BrowserIdentity, "and the list is put away");
+        assert_eq!(
+            app.browse_to("http://example.com".into()),
+            vec![Effect::Browse { url: "http://example.com".into(), ua: identity(2).ua.into() }],
+            "the page is asked for under it"
+        );
+    }
+
+    #[test]
+    fn the_last_identity_sends_nothing_at_all() {
+        assert_eq!(identity(IDENTITIES.len() - 1).ua, "", "no identity, no header");
     }
 
     #[test]
@@ -647,18 +712,18 @@ mod tests {
         app.state.browser.url = "安卓 教程".into();
         assert_eq!(
             app.browse_typed(),
-            vec![Effect::Browse("https://www.bing.com/search?q=%E5%AE%89%E5%8D%93+%E6%95%99%E7%A8%8B".into())],
+            vec![Effect::Browse { url: "https://www.bing.com/search?q=%E5%AE%89%E5%8D%93+%E6%95%99%E7%A8%8B".into(), ua: identity(0).ua.into() }],
             "words go to the engine taken"
         );
         app.state.engine = 2;
         app.state.browser.url = "安卓 教程".into();
         assert_eq!(
             app.browse_typed(),
-            vec![Effect::Browse("https://www.google.com/search?q=%E5%AE%89%E5%8D%93+%E6%95%99%E7%A8%8B".into())],
+            vec![Effect::Browse { url: "https://www.google.com/search?q=%E5%AE%89%E5%8D%93+%E6%95%99%E7%A8%8B".into(), ua: identity(0).ua.into() }],
             "another engine is another address"
         );
         app.state.browser.url = "example.com/a".into();
-        assert_eq!(app.browse_typed(), vec![Effect::Browse("http://example.com/a".into())], "an address is read as one");
+        assert_eq!(app.browse_typed(), vec![Effect::Browse { url: "http://example.com/a".into(), ua: identity(0).ua.into() }], "an address is read as one");
     }
 
     #[test]

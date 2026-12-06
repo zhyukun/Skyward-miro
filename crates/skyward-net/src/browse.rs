@@ -28,9 +28,15 @@ pub struct Page {
 }
 
 /// Read the page at `url`.
-pub fn open(agent: &ureq::Agent, url: &str) -> Result<Page> {
+pub fn open(agent: &ureq::Agent, url: &str, ua: &str) -> Result<Page> {
     let url = address(url).context("no address to open")?;
-    let mut response = agent.get(&url).call().context("ask for the page")?;
+    let mut request = agent.get(&url);
+    // The identity the browser is set to, or none at all when it is told
+    // to send none.
+    if !ua.is_empty() {
+        request = request.header("User-Agent", ua);
+    }
+    let mut response = request.call().context("ask for the page")?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
         bail!("the server answered {status}");

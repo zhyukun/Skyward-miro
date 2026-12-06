@@ -2476,9 +2476,9 @@ impl Pages<'_> {
 
     /// Read the page at `url` for the browser pages, telling it with
     /// [`skyward_ui::app::App::browsed`].
-    fn open_page(&mut self, url: String) -> Result<()> {
+    fn open_page(&mut self, url: String, ua: String) -> Result<()> {
         skyward_sys::kmsg(&format!("reading {url}"))?;
-        self.browser = Some(browse::Worker::start(url, self.servers.clone())?);
+        self.browser = Some(browse::Worker::start(url, self.servers.clone(), ua)?);
         Ok(())
     }
 
@@ -2851,7 +2851,7 @@ impl Pages<'_> {
                 let (_, worker) = self.sky_downloaders.iter().find(|(i, _)| *i == id).context("that download is not on its way")?;
                 worker.stop()
             }
-            Effect::Browse(url) => self.open_page(url)?,
+            Effect::Browse { url, ua } => self.open_page(url, ua)?,
             Effect::ShareStart => self.share_files(now)?,
             Effect::ShareStop => self.stop_sharing(),
             // Logs that cannot be saved are the page's to report;
