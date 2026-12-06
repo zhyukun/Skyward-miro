@@ -4,8 +4,9 @@ use crate::app::{
     Damage, Data, Dock, DownloadEnd, EraseStop, FASTBOOT_CHOICES, Field, FileKind, FileOp, FileRow, FileTask, Fold, Folder, Frame, FsAction, FsChoice,
     FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, MEDIA_PART, PIECES, Pick, Place, Region, RepoSource, Rows, SCREEN_OFF, SHARE_ADDRESS,
     SHARE_FOLDER, SHARE_HEADING, SHARE_HINT, SHARE_NEED_NETWORK, SHARE_ON_HINT, SHARE_SAVE_TO, SHARE_START,
-    SHARE_STOP, FOLDER_USE, PICK_FOLDER, SHARE_OFF, WLAN_SETTINGS, SKYDL_ADDRESS, SKYDL_AGAIN, SKYDL_DONE, SKYDL_FOLDER, SKYDL_GETTING, SKYDL_HINT, SKYDL_PIECES, SKYDL_PIECE_ONE, SKYDL_RESET,
-    SKYDL_SAVE_TO, SKYDL_START, SKYDL_STOP, SKYDL_STOPPED, SKYDL_STOPPING, Screen, SkyDlEnd, SkyProgress, SkywardCheck, SkywardEnd,
+    SHARE_STOP, FOLDER_USE, PICK_FOLDER, SHARE_OFF, WLAN_SETTINGS, SKYDL_ADD, SKYDL_ADDRESS, SKYDL_DONE, SKYDL_EMPTY, SKYDL_GETTING,
+    SKYDL_HINT, SKYDL_PIECES, SKYDL_PIECE_ONE, SKYDL_QUEUED, SKYDL_REMOVE, SKYDL_SAVE_TO, SKYDL_STOPPED, SKYDL_STOPPING,
+    SKYDL_TASKS, Screen, SkyDlEnd, SkyProgress, SkywardCheck, SkywardEnd, DlTask,
     SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, TARGETS, TIME_ZONES, Target, UTC, UsbDrive, UsbLink, WIPES, Wipe,
     installs, listed, own, starting,
 };
@@ -127,6 +128,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::PartitionInfo => partition_info(cx),
         Screen::SkySend => sky_send(cx),
         Screen::SkyDownload => sky_download(cx),
+        Screen::DlAdd => dl_add(cx),
         Screen::FlashMaster => flash_master(cx),
         Screen::MassStorage => mass_storage(cx),
     }
@@ -2320,68 +2322,118 @@ pub fn sky_send(cx: &Ctx) -> Frame {
     Frame::new(t, c, out, title, top)
 }
 
-/// Taking a file from an address on the network, in pieces at once: the
-/// address, how many pieces, and where it goes; then how far it has come,
-/// and how it ended.
+/// The downloads added: their addresses, where they go, and how each one
+/// stands, with what can be done to it.
 pub fn sky_download(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
     let title = l.pick(SKY_DOWNLOAD);
     let top = m.content_top;
+    let dl = &s.dl;
+    let mut c = long_page_rows(cx, dl.tasks.len() + 6);
+    let mut out = Vec::new();
+    let pieces = format!("{} {}", PIECES[dl.pieces.min(PIECES.len() - 1)], l.pick(SKYDL_PIECE_ONE));
+    let folder = match dl.folder() {
+        named if named.starts_with('/') => named.to_string(),
+        named => format!("{}/{}", l.pick(own("内部存储", "內部儲存", "Internal storage")), named),
+    };
+    let rows = [
+        Row::new(l.pick(SKYDL_ADD)),
+        Row::new(l.pick(SKYDL_SAVE_TO)).trail(Trail::Value(folder.as_str())),
+        Row::new(l.pick(SKYDL_PIECES)).trail(Trail::Choice(pieces.as_str())),
+    ];
+    let list = widgets::list(&mut c, t, f, top, &rows);
+    out.push(Hit { rect: list.rows[0], action: Action::Open(Screen::DlAdd) });
+    out.push(Hit { rect: list.rows[1], action: Action::DlPickFolder });
+    out.push(Hit { rect: list.rows[2], action: Action::DlPiecesNext });
+
+    // What is added, each task a row of its own: touched, it starts, stops or
+    // goes on; the word at its end takes it away.
+    let mut y = widgets::section(&mut c, t, f, list.bottom + m.card_gap * 2.0, l.pick(SKYDL_TASKS));
+    if dl.tasks.is_empty() {
+        y = widgets::footnote(&mut c, t, f, y, l.pick(SKYDL_EMPTY));
+    }
+    let lines: Vec<String> = dl.tasks.iter().map(|task| dl_line(l, task).0).collect();
+    let remove = l.pick(SKYDL_REMOVE);
+    let rows: Vec<Row> = dl
+        .tasks
+        .iter()
+        .enumerate()
+        .map(|(i, task)| Row::new(task.name.as_str()).subtitle(lines[i].as_str()).trail(Trail::Text(remove)))
+        .collect();
+    if !rows.is_empty() {
+        let list = widgets::list(&mut c, t, f, y, &rows);
+        for (i, whole) in list.rows.iter().enumerate() {
+            // The bar of a download under way, under the line it tells.
+            if let Some(ratio) = dl_share(&dl.tasks[i]) {
+                widgets::progress_bar(&mut c, t, whole.x + m.inner, whole.y + whole.h - m.dp(6.0), whole.w - m.inner * 2.0, ratio);
+            }
+            let take = Rect::new(whole.x + whole.w - m.dp(88.0), whole.y, m.dp(88.0), whole.h);
+            out.push(Hit { rect: Rect { w: whole.w - take.w, ..*whole }, action: Action::DlToggle(i) });
+            out.push(Hit { rect: take, action: Action::DlRemove(i) });
+        }
+        y = list.bottom;
+    }
+    let y = widgets::footnote(&mut c, t, f, y + m.dp(6.0), l.pick(SKYDL_HINT));
+    let c = fit(c, t, y);
+    Frame::new(t, c, out, title, top)
+}
+
+/// The page an address is typed on, to be added to the downloads.
+pub fn dl_add(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let title = l.pick(SKYDL_ADD);
+    let top = m.content_top;
     let mut c = page(cx);
     let mut out = Vec::new();
-    let Some(job) = &s.sky_dl else {
-        let y = widgets::section_first(&mut c, t, f, top, l.pick(SKYDL_ADDRESS));
-        let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.sky_url);
-        let pieces = format!("{} {}", PIECES[s.sky_pieces], l.pick(SKYDL_PIECE_ONE));
-        let folder = format!("{}/{SKYDL_FOLDER}", l.pick(own("内部存储", "內部儲存", "Internal storage")));
-        let rows = [
-            Row::new(l.pick(SKYDL_PIECES)).trail(Trail::Choice(pieces.as_str())),
-            Row::new(l.pick(SKYDL_SAVE_TO)).trail(Trail::Value(folder.as_str())),
-            Row::new(l.pick(SKYDL_START)),
-        ];
-        let list = widgets::list(&mut c, t, f, below + m.card_gap, &rows);
-        out.push(Hit { rect: list.rows[0], action: Action::SkyPiecesNext });
-        out.push(Hit { rect: list.rows[2], action: Action::SkyStart });
-        widgets::footnote(&mut c, t, f, list.bottom, l.pick(SKYDL_HINT));
-        keyboard_hits(&mut c, t, f, s, l.pick(SKYDL_START), &mut out);
-        return Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) };
-    };
-    let (detail, done) = match &job.progress {
-        None => (l.pick(SKYDL_GETTING).to_string(), None),
+    let y = widgets::section_first(&mut c, t, f, top, l.pick(SKYDL_ADDRESS));
+    let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.sky_url);
+    let list = widgets::list(&mut c, t, f, below + m.card_gap, &[Row::new(l.pick(SKYDL_ADD))]);
+    out.push(Hit { rect: list.rows[0], action: Action::DlAdd });
+    widgets::footnote(&mut c, t, f, list.bottom, l.pick(SKYDL_HINT));
+    keyboard_hits(&mut c, t, f, s, l.pick(SKYDL_ADD), &mut out);
+    Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
+}
+
+/// How a download stands, in a line, and how far into the file it is.
+fn dl_line(l: Lang, task: &DlTask) -> (String, Option<f32>) {
+    if let Some(end) = &task.end {
+        return match end {
+            SkyDlEnd::Done => (l.pick(SKYDL_DONE).to_string(), Some(1.0)),
+            SkyDlEnd::Stopped => (l.pick(SKYDL_STOPPED).to_string(), None),
+            SkyDlEnd::Failed(failure) => (fmt::download_failure(l, failure), None),
+        };
+    }
+    if task.stopping {
+        return (l.pick(SKYDL_STOPPING).to_string(), None);
+    }
+    if !task.running {
+        return (l.pick(SKYDL_QUEUED).to_string(), None);
+    }
+    match &task.progress {
         Some(SkyProgress::Downloading { done, total }) if *total > 0 => {
             let (size, whole) = (fmt::file_size(*done), fmt::file_size(*total));
-            let (rate, unit) = fmt::speed(job.rate);
-            let detail = if l == Lang::En { format!("{size} of {whole} · {rate} {unit}") } else { format!("{size} / {whole} · {rate} {unit}") };
-            (detail, Some(share(*done, *total)))
+            let (rate, unit) = fmt::speed(task.rate);
+            let line = if l == Lang::En { format!("{size} of {whole} · {rate} {unit}") } else { format!("{size} / {whole} · {rate} {unit}") };
+            (line, Some(share(*done, *total)))
         }
-        Some(SkyProgress::Downloading { .. }) => (l.pick(SKYDL_GETTING).to_string(), None),
         Some(SkyProgress::Joining { done, total }) => {
             (format!("{} {done} / {total}", l.pick(own("正在合并分片", "正在合併分段", "Joining pieces"))), Some(share(*done, *total)))
         }
-    };
-    let y = widgets::progress_card(&mut c, t, f, top, &job.name, &detail, done);
-    match &job.outcome {
-        None => {
-            let label = l.pick(if job.stopping { SKYDL_STOPPING } else { SKYDL_STOP });
-            let stop = widgets::list(&mut c, t, f, y + m.card_gap, &[Row::new(label)]);
-            if !job.stopping {
-                out.extend(hits(&stop.rows, &[Action::SkyStop]));
-            }
-        }
-        Some(end) => {
-            let why = match end {
-                SkyDlEnd::Done => l.pick(SKYDL_DONE).to_string(),
-                SkyDlEnd::Stopped => l.pick(SKYDL_STOPPED).to_string(),
-                SkyDlEnd::Failed(failure) => fmt::download_failure(l, failure),
-            };
-            let y = widgets::footnote(&mut c, t, f, y + m.card_gap, &why);
-            let rows = [Row::new(l.pick(SKYDL_AGAIN)), Row::new(l.pick(SKYDL_RESET))];
-            let list = widgets::list(&mut c, t, f, y + m.card_gap, &rows);
-            out.extend(hits(&list.rows, &[Action::SkyStart, Action::SkyReset]));
-        }
+        _ => (l.pick(SKYDL_GETTING).to_string(), None),
     }
-    Frame::new(t, c, out, title, top)
+}
+
+/// How far into the file a download under way is, 0 to 1.
+fn dl_share(task: &DlTask) -> Option<f32> {
+    match (&task.end, &task.progress) {
+        (Some(SkyDlEnd::Done), _) => Some(1.0),
+        (Some(_), _) => None,
+        (None, Some(SkyProgress::Downloading { done, total })) if *total > 0 => Some(share(*done, *total)),
+        (None, Some(SkyProgress::Joining { done, total })) if *total > 0 => Some(share(*done, *total)),
+        _ => None,
+    }
 }
 
 /// A stock flashing package written partition by partition, without fastboot.
@@ -3216,7 +3268,7 @@ pub fn files(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     // Naming a folder takes the one shown, from the bar held at the bottom;
     // otherwise an entry picked to copy or move goes to the folder shown.
-    let dock = if s.picking_folder {
+    let dock = if s.picking.is_some() {
         let (canvas, rects) =
             widgets::dock_bar(t, f, files::page(t), &[l.pick(texts::common::CANCEL), l.pick(FOLDER_USE)]);
         Some(Dock { canvas, hits: hits(&rects, &[Action::CancelPick, Action::TakeFolder]) })
@@ -3232,158 +3284,271 @@ pub fn files(cx: &Ctx) -> Frame {
     };
     let button = Some((widgets::Glyph::Terminal, Action::TerminalHere));
     let root = l.pick(texts::files::ROOT);
-    let title = match s.picking_folder {
-        true => l.pick(PICK_FOLDER),
-        false => l.pick(texts::page::FILES),
+    let title = match s.picking {
+        Some(_) => l.pick(PICK_FOLDER),
+        None => l.pick(texts::page::FILES),
     };
     Frame { dock, button, ..listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, title) }
 }
 
-/// The three file managers kept from the candidates: the folder the file
-/// page shows, laid out three ways. They list what the runtime read and tap
-/// an entry for the entry's own index, so what opens is what the file page
-/// opens.
+/// The folder as one long column of rows, drawn as they scroll into view:
+/// a folder of thousands of files costs no more than a folder of ten.
 pub fn files_list(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
     let title = l.pick(crate::proto::FILES_LIST);
     let top = m.content_top;
     let entries = match &s.files.entries {
-        Ok(entries) => entries.as_slice(),
+        Ok(entries) => entries,
         Err(why) => return file_view_note(cx, title, l.pick(texts::files::UNREADABLE), why),
     };
-    let row_h = m.dp(64.0);
-    let mut c = sheet(cx, fitted(t, top + row_h * entries.len() as f32 + m.dp(40.0)), files::page(t));
-    let mut out = Vec::new();
+    let mut c = page(cx);
     if entries.is_empty() {
         files::note(&mut c, t, f, l.pick(texts::files::NONE), None);
     }
-    for (i, e) in entries.iter().enumerate() {
-        let y = top + row_h * i as f32;
-        let folder = matches!(e.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. });
-        icons::glyph(
-            &mut c,
-            if folder { Icon::Folder } else { Icon::Log },
-            m.margin + m.dp(24.0),
-            y + row_h / 2.0,
-            m.dp(24.0),
-            if folder { t.pal.accent } else { t.pal.subtitle },
-        );
-        let tx = m.margin + m.dp(54.0);
-        c.text_top(&f.heading, &e.name, tx, y + m.dp(11.0), m.dp(15.0), t.pal.text, Some(m.w as f32 - tx - m.margin));
-        c.text(&f.value, &fmt::file_line(l, e, s.files.listed, s.zone()), tx, y + m.dp(38.0), m.dp(11.5), t.pal.subtitle, Some(m.w as f32 - tx - m.margin));
-        c.fill_rect(tx, y + row_h - 1.0, m.w as f32 - tx - m.margin, 1.0, t.pal.track);
-        out.push(Hit { rect: Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, row_h), action: Action::OpenEntry(i) });
+    let row_h = m.dp(LIST_ROW_DP).round();
+    let mut edges = Vec::with_capacity(entries.len() + 1);
+    let mut y = top.round();
+    edges.push(y);
+    for _ in entries.iter() {
+        y += row_h;
+        edges.push(y);
     }
-    Frame::new(t, c, out, title, top)
+    let mut out = Vec::with_capacity(entries.len());
+    for (i, _) in entries.iter().enumerate() {
+        let (y0, y1) = (edges[i], edges[i + 1]);
+        out.push(Hit { rect: Rect::new(m.margin, y0, m.w as f32 - m.margin * 2.0, y1 - y0), action: Action::OpenEntry(i) });
+    }
+    let mut frame = Frame::new(t, c, out, title, top);
+    frame.rows = Some(Rows { edges, action: Some(Action::OpenEntry) });
+    frame
 }
 
-/// The folder as a gallery: three columns of tiles, each a folder or a file.
+/// The folder as a gallery of tiles, three to a line, drawn as they scroll
+/// into view.
 pub fn files_grid(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
     let title = l.pick(crate::proto::FILES_GRID);
     let top = m.content_top;
     let entries = match &s.files.entries {
-        Ok(entries) => entries.as_slice(),
+        Ok(entries) => entries,
         Err(why) => return file_view_note(cx, title, l.pick(texts::files::UNREADABLE), why),
     };
-    let gap = m.dp(10.0);
-    let cols = 3;
-    let cell = (m.w as f32 - m.margin * 2.0 - gap * (cols - 1) as f32) / cols as f32;
-    let tall = m.dp(104.0);
-    let grid_top = top + m.dp(10.0);
-    let lines = entries.len().div_ceil(cols);
-    let mut c = sheet(cx, fitted(t, grid_top + (tall + gap) * lines as f32 + m.dp(24.0)), files::page(t));
-    let mut out = Vec::new();
+    let mut c = page(cx);
     if entries.is_empty() {
         files::note(&mut c, t, f, l.pick(texts::files::NONE), None);
     }
-    for (i, e) in entries.iter().enumerate() {
-        let (col, row) = (i % cols, i / cols);
-        let r = Rect::new(m.margin + (cell + gap) * col as f32, grid_top + (tall + gap) * row as f32, cell, tall);
-        let folder = matches!(e.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. });
-        c.fill_round_rect(r.x, r.y, r.w, r.h, m.dp(14.0), t.pal.card);
-        icons::glyph(
-            &mut c,
-            if folder { Icon::Folder } else { Icon::Log },
-            r.x + r.w / 2.0,
-            r.y + m.dp(40.0),
-            m.dp(30.0),
-            if folder { t.pal.accent } else { t.pal.subtitle },
-        );
-        c.text_center(&f.body, &e.name, r.x + r.w / 2.0, r.y + m.dp(78.0), m.dp(11.5), t.pal.text);
-        out.push(Hit { rect: r, action: Action::OpenEntry(i) });
+    let grid = grid_shape(t);
+    let mut edges = Vec::with_capacity(entries.len().div_ceil(grid.cols) + 1);
+    let mut y = grid.top.round();
+    edges.push(y);
+    for _ in 0..entries.len().div_ceil(grid.cols) {
+        y += grid.step;
+        edges.push(y);
     }
-    Frame::new(t, c, out, title, top)
+    let mut out = Vec::new();
+    for (i, _) in entries.iter().enumerate() {
+        let line = edges[i / grid.cols];
+        let x = m.margin + grid.cell_w * (i % grid.cols) as f32 + grid.gap * (i % grid.cols) as f32;
+        out.push(Hit { rect: Rect::new(x, line, grid.cell_w, grid.tall), action: Action::OpenEntry(i) });
+    }
+    let mut frame = Frame::new(t, c, out, title, top);
+    frame.rows = Some(Rows { edges, action: None });
+    frame
+}
+
+/// Where the grid of tiles lies: the page's first line, how far apart the
+/// lines are, and how wide and tall a tile is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GridShape {
+    pub top: f32,
+    pub step: f32,
+    pub cell_w: f32,
+    pub tall: f32,
+    pub gap: f32,
+    pub cols: usize,
+}
+
+impl GridShape {
+    /// How tall the grid of `entries` entries is, from its first line.
+    pub fn height(&self, entries: usize) -> f32 {
+        (entries.div_ceil(self.cols)) as f32 * self.step
+    }
+}
+
+fn grid_shape(t: &Theme) -> GridShape {
+    let m = &t.m;
+    let gap = m.dp(10.0);
+    let cols = 3;
+    let cell_w = (m.w as f32 - m.margin * 2.0 - gap * (cols - 1) as f32) / cols as f32;
+    let tall = m.dp(104.0).round();
+    GridShape { top: m.content_top + m.dp(10.0), step: tall + gap, cell_w, tall, gap, cols }
+}
+
+/// Whether an entry is a folder, or a link to one.
+pub fn is_folder(e: &FileRow) -> bool {
+    matches!(e.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. })
+}
+
+/// How many rows each pane of the twin file manager shows: the folders on
+/// the left, everything else on the right.
+pub fn twin_lines(entries: &[FileRow]) -> [usize; 2] {
+    let folders = entries.iter().filter(|e| is_folder(e)).count();
+    [folders, entries.len() - folders]
+}
+
+/// Where each pane of the twin file manager is: the card it is drawn in, and
+/// the part of it the entries show through, under its heading.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TwinPane {
+    pub card: Rect,
+    pub body: Rect,
+}
+
+/// The height of a twin pane's heading, and of one of its entries.
+pub const TWIN_HEAD_DP: f32 = 34.0;
+pub const TWIN_ROW_DP: f32 = 52.0;
+
+/// The two panes of the twin file manager, the folders on the left and the
+/// files on the right, each scrolling on its own.
+pub fn twin_panes(t: &Theme) -> [TwinPane; 2] {
+    let m = &t.m;
+    let top = m.content_top + m.dp(8.0);
+    let gap = m.dp(8.0);
+    let w = (m.w as f32 - m.margin * 2.0 - gap) / 2.0;
+    let h = (m.h as f32 - top - m.dp(12.0)).max(m.dp(120.0));
+    let head = m.dp(TWIN_HEAD_DP);
+    let pane = |x: f32| TwinPane {
+        card: Rect::new(x, top, w, h),
+        body: Rect::new(x + m.dp(6.0), top + head, w - m.dp(12.0), h - head - m.dp(6.0)),
+    };
+    [pane(m.margin), pane(m.margin + w + gap)]
+}
+
+/// How far one pane of the twin file manager can be scrolled, its entries
+/// being `lines` rows tall.
+pub fn twin_reach(t: &Theme, lines: usize) -> f32 {
+    let panes = twin_panes(t);
+    (t.m.dp(TWIN_ROW_DP) * lines as f32 - panes[0].body.h).max(0.0)
 }
 
 /// The folder in two panes: its folders on the left, its files on the right,
-/// both of the same read.
+/// both of the same read, each scrolled on its own.
 pub fn files_twin(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
     let title = l.pick(crate::proto::FILES_TWIN);
     let top = m.content_top;
     let entries = match &s.files.entries {
-        Ok(entries) => entries.as_slice(),
+        Ok(entries) => entries,
         Err(why) => return file_view_note(cx, title, l.pick(texts::files::UNREADABLE), why),
     };
-    let folders: Vec<usize> = entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| matches!(e.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. }))
-        .map(|(i, _)| i)
-        .collect();
-    let files_inside: Vec<usize> = (0..entries.len()).filter(|i| !folders.contains(i)).collect();
-    let gap = m.dp(8.0);
-    let pane_w = (m.w as f32 - m.margin * 2.0 - gap) / 2.0;
-    let head = m.dp(34.0);
-    let row_h = m.dp(52.0);
-    let body = top + m.dp(8.0);
-    let lines = folders.len().max(files_inside.len());
-    let mut c = sheet(cx, fitted(t, body + head + row_h * lines as f32 + m.dp(20.0)), files::page(t));
+    let mut c = page(cx);
     let mut out = Vec::new();
     if entries.is_empty() {
         files::note(&mut c, t, f, l.pick(texts::files::NONE), None);
     }
-    let left = Rect::new(m.margin, body + head, pane_w, row_h * lines as f32 + m.dp(4.0));
-    let right = Rect::new(m.margin + pane_w + gap, body + head, pane_w, row_h * lines as f32 + m.dp(4.0));
-    c.fill_round_rect(left.x, left.y, left.w, left.h, m.dp(14.0), t.pal.card);
-    c.fill_round_rect(right.x, right.y, right.w, right.h, m.dp(14.0), t.pal.card);
-    c.text_vc(&f.value, l.pick(FILES_TWIN_FOLDERS), left.x + m.dp(12.0), body + head / 2.0, m.dp(12.0), t.pal.subtitle, None);
-    c.text_vc(&f.value, l.pick(FILES_TWIN_FILES), right.x + m.dp(12.0), body + head / 2.0, m.dp(12.0), t.pal.subtitle, None);
-    let place = |c: &mut Canvas, pane: &Rect, i: usize, e: &FileRow, folder: bool| {
-        let y = pane.y + row_h * i as f32;
+    let (folders, inside): (Vec<usize>, Vec<usize>) =
+        (0..entries.len()).partition(|&i| is_folder(&entries[i]));
+    let panes = twin_panes(t);
+    let row_h = m.dp(TWIN_ROW_DP);
+    let head = m.dp(TWIN_HEAD_DP);
+    for (side, pane) in panes.iter().enumerate() {
+        let name = if side == 0 { l.pick(FILES_TWIN_FOLDERS) } else { l.pick(FILES_TWIN_FILES) };
+        c.fill_round_rect(pane.card.x, pane.card.y, pane.card.w, pane.card.h, m.dp(14.0), t.pal.card);
+        c.text_vc(&f.value, name, pane.card.x + m.dp(14.0), pane.card.y + head / 2.0, m.dp(12.0), t.pal.subtitle, None);
+        let list: &[usize] = if side == 0 { &folders } else { &inside };
+        let (pw, ph) = (pane.card.w.round() as u32, pane.card.h.round() as u32);
+        let mut p = Canvas::new(pw, ph);
+        let view = pane.card.h - head - m.dp(6.0);
+        let total = row_h * list.len() as f32;
+        let offset = s.twin_scroll[side].clamp(0.0, (total - view).max(0.0));
+        for (k, i) in list.iter().enumerate() {
+            let y = head + row_h * k as f32 - offset;
+            if y + row_h <= head || y >= pane.card.h {
+                continue;
+            }
+            let e = &entries[*i];
+            let folder = is_folder(e);
+            icons::glyph(
+                &mut p,
+                if folder { Icon::Folder } else { Icon::Log },
+                m.dp(16.0),
+                y + row_h / 2.0,
+                m.dp(18.0),
+                if folder { t.pal.accent } else { t.pal.subtitle },
+            );
+            let room = Some(pw as f32 - m.dp(38.0));
+            p.text_top(&f.body, &e.name, m.dp(32.0), y + m.dp(8.0), m.dp(13.0), t.pal.text, room);
+            let line = fmt::file_line(l, e, s.files.listed, s.zone());
+            p.text_top(&f.value, &line, m.dp(32.0), y + m.dp(28.0), m.dp(10.5), t.pal.subtitle, room);
+        }
+        // A mark down the pane's right side where in its entries it is.
+        if total > view {
+            let track = view - m.dp(6.0);
+            let thumb = (view / total * track).max(m.dp(24.0));
+            let at = head + (offset / (total - view).max(1.0)) * (track - thumb);
+            p.fill_round_rect(pw as f32 - m.dp(7.0), at, m.dp(3.0), thumb, m.dp(1.5), t.pal.track);
+        }
+        c.lay(&p, pane.card.x.round() as i32, pane.card.y.round() as i32, 1.0);
+        let (body_top, body_bottom) = (pane.body.y, pane.body.y + pane.body.h);
+        for (k, i) in list.iter().enumerate() {
+            let y = body_top + row_h * k as f32 - offset;
+            let (y0, y1) = (y.max(body_top), (y + row_h).min(body_bottom));
+            if y1 <= y0 {
+                continue;
+            }
+            out.push(Hit { rect: Rect::new(pane.body.x, y0, pane.body.w, y1 - y0), action: Action::OpenEntry(*i) });
+        }
+    }
+    Frame::new(t, c, out, title, top)
+}
+
+/// One entry of the list file manager, drawn in the row it takes on the page.
+fn files_list_row(c: &mut Canvas, cx: &Ctx, i: usize) {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let Some(entries) = s.files.entries.as_ref().ok() else { return };
+    let Some(e) = entries.get(i) else { return };
+    let row_h = c.h as f32;
+    let folder = is_folder(e);
+    icons::glyph(
+        c,
+        if folder { Icon::Folder } else { Icon::Log },
+        m.margin + m.dp(24.0),
+        row_h / 2.0,
+        m.dp(24.0),
+        if folder { t.pal.accent } else { t.pal.subtitle },
+    );
+    let tx = m.margin + m.dp(54.0);
+    c.text_top(&f.heading, &e.name, tx, m.dp(11.0), m.dp(15.0), t.pal.text, Some(m.w as f32 - tx - m.margin));
+    c.text(&f.value, &fmt::file_line(l, e, s.files.listed, s.zone()), tx, m.dp(38.0), m.dp(11.5), t.pal.subtitle, Some(m.w as f32 - tx - m.margin));
+    c.fill_rect(tx, row_h - 1.0, m.w as f32 - tx - m.margin, 1.0, t.pal.track);
+}
+
+/// One line of the grid file manager's tiles, drawn in the line it takes.
+fn files_grid_row(c: &mut Canvas, cx: &Ctx, i: usize) {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let Some(entries) = s.files.entries.as_ref().ok() else { return };
+    let grid = grid_shape(t);
+    for k in 0..grid.cols {
+        let Some(e) = entries.get(i * grid.cols + k) else { break };
+        let x = m.margin + (grid.cell_w + grid.gap) * k as f32;
+        let folder = is_folder(e);
+        c.fill_round_rect(x, 0.0, grid.cell_w, grid.tall, m.dp(14.0), t.pal.card);
         icons::glyph(
             c,
             if folder { Icon::Folder } else { Icon::Log },
-            pane.x + m.dp(18.0),
-            y + row_h / 2.0,
-            m.dp(20.0),
+            x + grid.cell_w / 2.0,
+            m.dp(40.0),
+            m.dp(30.0),
             if folder { t.pal.accent } else { t.pal.subtitle },
         );
-        let tx = pane.x + m.dp(38.0);
-        let room = Some(pane.w - m.dp(46.0));
-        c.text_top(&f.body, &e.name, tx, y + m.dp(9.0), m.dp(13.0), t.pal.text, room);
-        let line = fmt::file_line(l, e, s.files.listed, s.zone());
-        c.text_top(&f.value, &line, tx, y + m.dp(28.0), m.dp(10.5), t.pal.subtitle, room);
-    };
-    for (k, i) in folders.iter().enumerate() {
-        place(&mut c, &left, k, &entries[*i], true);
-        out.push(Hit {
-            rect: Rect::new(left.x, left.y + row_h * k as f32, left.w, row_h),
-            action: Action::OpenEntry(*i),
-        });
+        c.text_center_in(&f.body, &e.name, x + grid.cell_w / 2.0, m.dp(78.0), m.dp(11.5), t.pal.text, grid.cell_w - m.dp(20.0));
+        let _ = l;
     }
-    for (k, i) in files_inside.iter().enumerate() {
-        place(&mut c, &right, k, &entries[*i], false);
-        out.push(Hit {
-            rect: Rect::new(right.x, right.y + row_h * k as f32, right.w, row_h),
-            action: Action::OpenEntry(*i),
-        });
-    }
-    Frame::new(t, c, out, title, top)
 }
 
 /// A file page's note in place of the entries, when they cannot be read.
@@ -3397,6 +3562,9 @@ fn file_view_note(cx: &Ctx, title: &'static str, note: &str, why: &str) -> Frame
 
 const FILES_TWIN_FOLDERS: Text = own("文件夹", "資料夾", "Folders");
 const FILES_TWIN_FILES: Text = own("文件", "檔案", "Files");
+
+/// How tall one row of the list file manager is.
+const LIST_ROW_DP: f32 = 64.0;
 
 /// A place's folders and the files in them that can be installed, to
 /// choose one. A USB drive's page waits for one to be plugged in, and the
@@ -3461,6 +3629,8 @@ pub fn row(screen: Screen, cx: &Ctx, i: usize, c: &mut Canvas) {
             let entries = folder.entries.as_ref().expect("a folder listed draws its rows");
             files::row(c, cx.t, cx.f, cx.state.lang, &entries[i], folder.listed, cx.state.zone());
         }
+        Screen::FilesList => files_list_row(c, cx, i),
+        Screen::FilesGrid => files_grid_row(c, cx, i),
         Screen::Installing => widgets::output_row(c, cx.t, cx.f, &cx.state.script_output, i),
         Screen::PartWork => {
             let work = cx.state.part_work.as_ref().expect("the page of partition work shows work");

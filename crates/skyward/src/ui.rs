@@ -1250,7 +1250,8 @@ struct Pages<'a> {
     skyward_checker: Option<updates::Worker>,
     skyward_updater: Option<updates::Worker>,
     /// Taking a file from an address into internal storage.
-    sky_downloader: Option<updates::Worker>,
+    /// The files being taken from addresses, each with the task it serves.
+    sky_downloaders: Vec<(u64, updates::Worker)>,
     /// Reading a page for the browser pages.
     browser: Option<browse::Worker>,
     /// Serving the page the files are shared on: set to stop it.
@@ -1470,7 +1471,7 @@ impl<'a> Pages<'a> {
             downloader: None,
             skyward_checker: None,
             skyward_updater: None,
-            sky_downloader: None,
+            sky_downloaders: Vec::new(),
             browser: None,
             share: None,
             shell: None,
@@ -1855,7 +1856,7 @@ impl<'a> Pages<'a> {
         if let Some(u) = &self.skyward_updater {
             fds.push(u.fd());
         }
-        if let Some(f) = &self.sky_downloader {
+        for (_, f) in &self.sky_downloaders {
             fds.push(f.fd());
         }
         if let Some(b) = &self.browser {
@@ -1887,7 +1888,7 @@ impl<'a> Pages<'a> {
             || self.downloader.is_some()
             || self.skyward_checker.is_some()
             || self.skyward_updater.is_some()
-            || self.sky_downloader.is_some()
+            || !self.sky_downloaders.is_empty()
             || self.browser.is_some()
             || systems_busy;
         let joining = self.app.state.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| matches!(j.stage, Joining::Joining | Joining::Addressing));
@@ -2390,13 +2391,16 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// How taking a file from an address into internal storage goes.
+    /// How taking files from addresses into internal storage goes, each task
+    /// telling what became of it; one that ends makes room for another.
     fn sky_download_told(&mut self, now: u64) -> Result<()> {
-        let told = self.sky_downloader.as_ref().map(updates::Worker::events).unwrap_or_default();
-        let mut ended = false;
-        for ev in told {
+        let told: Vec<(u64, updates::Event)> =
+            self.sky_downloaders.iter().flat_map(|(id, w)| w.events().into_iter().map(move |ev| (*id, ev))).collect();
+        let mut queue = VecDeque::new();
+        let mut over = Vec::new();
+        for (id, ev) in told {
             match ev {
-                updates::Event::Piece(progress, rate) => self.app.sky_dl_progress(progress, rate),
+                updates::Event::Piece(progress, rate) => self.app.dl_progress(id, progress, rate),
                 updates::Event::Ended(end) => {
                     let end = match end {
                         updates::End::Fetched => SkyDlEnd::Done,
@@ -2407,17 +2411,18 @@ impl Pages<'_> {
                         | updates::End::NotWritten(_)
                         | updates::End::WriteFailed(..) => unreachable!("taking a file writes nothing into a partition"),
                     };
-                    skyward_sys::kmsg(&format!("taking a file from an address ended: {end:?}"))?;
-                    self.app.sky_dl_ended(end, now);
-                    ended = true;
+                    skyward_sys::kmsg(&format!("download {id} ended: {end:?}"))?;
+                    queue.extend(self.app.dl_ended(id, end, now));
+                    over.push(id);
                 }
                 updates::Event::Checked(_) | updates::Event::SkywardChecked(_) | updates::Event::Progress(..) | updates::Event::Writing { .. } => {
                     unreachable!("taking a file asks nothing of its own")
                 }
             }
         }
-        if ended {
-            self.sky_downloader = None;
+        self.sky_downloaders.retain(|(id, _)| !over.contains(id));
+        while let Some(fx) = queue.pop_front() {
+            queue.extend(self.effect(fx, now)?);
         }
         Ok(())
     }
@@ -2791,8 +2796,11 @@ impl Pages<'_> {
                 self.skyward_updater = Some(updates::Worker::start(task, self.servers.clone())?);
             }
             Effect::StopSkywardUpdate => self.skyward_updater.as_ref().context("Skyward is not being updated")?.stop(),
-            Effect::SkyDownload { url, path, pieces } => self.sky_download(url, path, pieces)?,
-            Effect::StopSkyDownload => self.sky_downloader.as_ref().context("no file is being taken from an address")?.stop(),
+            Effect::DlStart { id, url, path, pieces } => self.sky_download(id, url, path, pieces)?,
+            Effect::DlStop(id) => {
+                let (_, worker) = self.sky_downloaders.iter().find(|(i, _)| *i == id).context("that download is not on its way")?;
+                worker.stop()
+            }
             Effect::Browse(url) => self.open_page(url)?,
             Effect::ShareStart => self.share_files(now)?,
             Effect::ShareStop => self.stop_sharing(),
@@ -3184,13 +3192,18 @@ impl Pages<'_> {
     }
 
     /// Take the file at `url` into `path`, under internal storage, in
-    /// `pieces` at once.
-    fn sky_download(&mut self, url: String, path: String, pieces: u64) -> Result<()> {
-        ensure!(self.sky_downloader.is_none(), "a file is being taken from an address already");
-        let path = Path::new(skyward_crypto::data::SDCARD).join(&path);
+    /// `pieces` at once, for the task `id`.
+    fn sky_download(&mut self, id: u64, url: String, path: String, pieces: u64) -> Result<()> {
+        ensure!(!self.sky_downloaders.iter().any(|(i, _)| *i == id), "that download is on its way already");
+        // A folder the user named is absolute; the page's own is under
+        // internal storage.
+        let path = match path.starts_with('/') {
+            true => std::path::PathBuf::from(path),
+            false => Path::new(skyward_crypto::data::SDCARD).join(&path),
+        };
         skyward_sys::kmsg(&format!("taking a file into {} in {pieces} pieces", path.display()))?;
         let task = updates::Task::FetchFile { url, path, pieces };
-        self.sky_downloader = Some(updates::Worker::start(task, self.servers.clone())?);
+        self.sky_downloaders.push((id, updates::Worker::start(task, self.servers.clone())?));
         Ok(())
     }
 

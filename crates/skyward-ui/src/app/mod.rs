@@ -246,6 +246,8 @@ pub enum Screen {
     /// Downloads taken in pieces at a time, as the browser's are given to
     /// it: what it is, and where it stands.
     SkyDownload,
+    /// The address a download is added from.
+    DlAdd,
     /// A phone's stock flashing package written partition by partition
     /// without fastboot: what it is, and where it stands.
     FlashMaster,
@@ -456,14 +458,16 @@ pub enum Action {
     /// Stop downloading the build.
     StopSkywardUpdate,
 
-    /// Take the file at the address typed on the download page.
-    SkyStart,
-    /// Stop taking it.
-    SkyStop,
-    /// Go back to the address, leaving how the last download ended.
-    SkyReset,
-    /// Take the download in the next number of pieces at once.
-    SkyPiecesNext,
+    /// Add the address typed on the download page to the list of downloads.
+    DlAdd,
+    /// Start, stop or go on with the download at this place in the list.
+    DlToggle(usize),
+    /// Take the download at this place in the list away.
+    DlRemove(usize),
+    /// Take new downloads in the next number of pieces at once.
+    DlPiecesNext,
+    /// Open the file page to name the folder downloads are saved into.
+    DlPickFolder,
     /// Serve the page the files are shared on.
     ShareStart,
     /// Stop serving it.
@@ -706,12 +710,12 @@ pub enum Effect {
     /// [`App::skyward_ended`].
     UpdateSkyward(Build),
     StopSkywardUpdate,
-    /// Take the file at `url` into `path`, from the top of internal
-    /// storage, in `pieces` at once, telling how it goes with
-    /// [`App::sky_dl_progress`] and [`App::sky_dl_ended`].
-    SkyDownload { url: String, path: String, pieces: u64 },
-    /// Stop taking it.
-    StopSkyDownload,
+    /// Take the download `id` from `url` into `path`, from the top of
+    /// internal storage, in `pieces` at once, telling how it goes with
+    /// [`App::dl_progress`] and [`App::dl_ended`].
+    DlStart { id: u64, url: String, path: String, pieces: u64 },
+    /// Stop the download `id`.
+    DlStop(u64),
     /// Serve `folder`, under internal storage, on a port a browser around
     /// can open; [`App::share_opened`] tells the port.
     ShareStart,
@@ -733,6 +737,10 @@ enum Drag {
     /// counts until it lifts.
     Held,
     Scroll { last: f32 },
+    /// Scrolling one pane of the twin file manager, `side` being the
+    /// folders on the left, the files on the right; a press that has not
+    /// moved yet still works the entry it came down on.
+    Pane { side: bool, from: f32, last: f32, action: Option<Action>, moved: bool },
     /// Swiping in from a screen edge, the finger now `x` across; the cue
     /// keeps to height `cy`, set by where the swipe began. Past the
     /// threshold, lifting goes back.

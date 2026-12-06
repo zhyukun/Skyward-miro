@@ -109,7 +109,7 @@ impl App {
                 // Leaving the file manager puts a picked entry down, and
                 // stops the folder from being named.
                 self.state.clip = None;
-                self.state.picking_folder = false;
+                self.state.picking = None;
             }
             Screen::Choose(place) => {
                 if let Some(up) = self.state.folder(Screen::Choose(place)).up() {

@@ -591,51 +591,54 @@ impl App {
                     return vec![Effect::StopSkywardUpdate];
                 }
             }
-            // An address has to say where over the network, and the file
-            // goes into storage, which opens first; nothing goes while
-            // another download does.
-            Action::SkyStart => {
-                let url = self.state.sky_url.trim().to_string();
-                if url.is_empty() {
-                    self.say(l.pick(SKYDL_NEED_ADDRESS), now);
-                    return Vec::new();
-                }
-                if !(url.starts_with("http://") || url.starts_with("https://")) {
-                    self.say(l.pick(SKYDL_BAD_ADDRESS), now);
-                    return Vec::new();
-                }
-                if self.state.sky_downloading() {
-                    self.say(l.pick(SKYDL_ALREADY), now);
-                    return Vec::new();
-                }
-                if !self.state.data.storage_open() {
-                    self.open(Screen::Decrypt);
-                    return self.arrive_at(Screen::Decrypt);
-                }
-                let name = name_of(&url);
-                self.state.sky_dl = Some(SkyDl { url: url.clone(), name: name.clone(), progress: None, rate: 0, outcome: None, stopping: false });
-                self.refresh();
-                return vec![Effect::SkyDownload {
-                    url,
-                    path: format!("{SKYDL_FOLDER}/{name}"),
-                    pieces: PIECES[self.state.sky_pieces],
-                }];
-            }
-            Action::SkyStop => {
-                let Some(job) = self.state.sky_dl.as_mut() else { return Vec::new() };
-                if job.outcome.is_none() && !job.stopping {
-                    job.stopping = true;
-                    self.refresh();
-                    return vec![Effect::StopSkyDownload];
+            // The address typed is added to the downloads, which go three at
+            // a time; the file goes into storage, which opens first.
+            Action::DlAdd => return self.dl_add(now),
+            Action::DlToggle(i) => {
+                let Some(task) = self.state.dl.tasks.get(i) else { return Vec::new() };
+                let (id, running, over, stopping) = (task.id, task.running, task.over(), task.stopping);
+                match (running, over) {
+                    (true, _) if !stopping => {
+                        if let Some(task) = self.state.dl.tasks.get_mut(i) {
+                            task.stopping = true;
+                        }
+                        self.refresh();
+                        return vec![Effect::DlStop(id)];
+                    }
+                    (true, _) => {}
+                    (false, true) => {
+                        if let Some(task) = self.state.dl.tasks.get_mut(i) {
+                            task.end = None;
+                            task.progress = None;
+                            task.rate = 0;
+                            task.stopping = false;
+                        }
+                        self.refresh();
+                        return self.dl_pump();
+                    }
+                    (false, false) => return self.dl_pump(),
                 }
             }
-            Action::SkyReset => {
-                self.state.sky_dl = None;
+            Action::DlRemove(i) => {
+                let Some(task) = self.state.dl.tasks.get(i) else { return Vec::new() };
+                let (id, running, over) = (task.id, task.running, task.over());
+                self.state.dl.tasks.remove(i);
+                self.refresh();
+                if running && !over {
+                    return vec![Effect::DlStop(id)];
+                }
+                return self.dl_pump();
+            }
+            Action::DlPiecesNext => {
+                self.state.dl.pieces = (self.state.dl.pieces + 1) % PIECES.len();
                 self.refresh();
             }
-            Action::SkyPiecesNext => {
-                self.state.sky_pieces = (self.state.sky_pieces + 1) % PIECES.len();
-                self.refresh();
+            // The folder downloads are saved into is the user's to name: the
+            // file manager opens to it, and the folder shown is taken.
+            Action::DlPickFolder => {
+                self.state.picking = Some(Picked::Download);
+                self.open(Screen::Files);
+                return self.arrive_at(Screen::Files);
             }
             // The page answers the computers around from internal storage,
             // over the network joined; without either there is nothing to
@@ -661,22 +664,36 @@ impl App {
                     return vec![Effect::ShareStop];
                 }
             }
-            // The folder files are shared from is the user's to name: the
-            // file manager opens to it, and the folder shown is taken.
+            // The folder files are shared from, or downloads are saved into,
+            // is the user's to name: the file manager opens to it, and the
+            // folder shown is taken.
             Action::PickShareFolder => {
-                self.state.picking_folder = true;
+                self.state.picking = Some(Picked::Share);
                 self.open(Screen::Files);
                 return self.arrive_at(Screen::Files);
             }
             Action::TakeFolder => {
-                self.state.picking_folder = false;
-                self.state.share_folder = self.state.files.path.clone();
-                self.open(Screen::SkySend);
+                let Some(pick) = self.state.picking.take() else { return Vec::new() };
+                let folder = self.state.files.path.clone();
+                match pick {
+                    Picked::Share => {
+                        self.state.share_folder = folder;
+                        self.open(Screen::SkySend);
+                    }
+                    Picked::Download => {
+                        self.state.dl.folder = folder;
+                        self.open(Screen::SkyDownload);
+                    }
+                }
+                self.refresh();
                 return Vec::new();
             }
             Action::CancelPick => {
-                self.state.picking_folder = false;
-                self.open(Screen::SkySend);
+                let pick = self.state.picking.take();
+                self.open(match pick {
+                    Some(Picked::Download) => Screen::SkyDownload,
+                    _ => Screen::SkySend,
+                });
                 return Vec::new();
             }
             // A page is read over the network, so a network is joined first,
@@ -733,7 +750,7 @@ impl App {
             Screen::Search => &mut self.state.search,
             Screen::Decrypt => &mut self.state.code,
             Screen::Rename => &mut self.state.new_name,
-            Screen::SkyDownload => &mut self.state.sky_url,
+            Screen::SkyDownload | Screen::DlAdd => &mut self.state.sky_url,
             Screen::BrowserMin => &mut self.state.browser.url,
             Screen::WlanPassword => &mut self.state.password,
             Screen::WlanAdd => {
@@ -801,7 +818,7 @@ impl App {
                 // A password the network's protection cannot take is turned
                 // down here; one it can goes, and the WLAN page shows how
                 // joining goes.
-                Screen::SkyDownload => return self.act(Action::SkyStart, now),
+                Screen::SkyDownload | Screen::DlAdd => return self.act(Action::DlAdd, now),
                 Screen::WlanPassword => {
                     let network = self.state.joining.clone().expect("the password page is for a network");
                     match refused(l, network.security, &self.state.password) {

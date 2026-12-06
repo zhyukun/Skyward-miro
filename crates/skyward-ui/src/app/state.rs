@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// What the file page is open to name, when it is: the folder files are
+/// shared from, or the folder downloads are saved into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picked {
+    Share,
+    Download,
+}
+
 /// Choices the pages show and the user changes, and where installing
 /// stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -126,12 +134,15 @@ pub struct State {
     pub held: Option<Action>,
     /// The folder the file manager shows.
     pub files: Folder,
-    /// Whether the file page is open to name a folder rather than to work in
-    /// one: the bar at the bottom takes the folder shown.
-    pub picking_folder: bool,
+    /// What the file page is open to name, if it is: the bar at the bottom
+    /// takes the folder shown for it.
+    pub picking: Option<Picked>,
     /// The folder files are shared from; empty for the one the runtime makes
     /// by default.
     pub share_folder: String,
+    /// How far each pane of the twin file manager is scrolled, in pixels:
+    /// the folders on the left, the files on the right.
+    pub twin_scroll: [f32; 2],
     /// The pages the browser pages read.
     pub browser: Browser,
     /// The folder of internal storage a file to install is chosen in, its
@@ -212,10 +223,8 @@ pub struct State {
     pub skyward_job: Option<SkywardJob>,
     /// What is typed as the address to take a file from.
     pub sky_url: String,
-    /// Which of [`PIECES`] the download is taken in at once.
-    pub sky_pieces: usize,
-    /// Taking a file from that address, or how that last ended.
-    pub sky_dl: Option<SkyDl>,
+    /// The downloads added, and how each of them stands.
+    pub dl: Dl,
     /// The page the files are shared on, where it is served.
     pub share: Option<SkyShare>,
     /// How fast data went over the network joined in the last second.
@@ -312,11 +321,11 @@ impl Default for State {
             skyward_source: RepoSource::Fork,
             skyward_job: None,
             sky_url: String::new(),
-            sky_pieces: 2,
-            sky_dl: None,
+            dl: Dl::default(),
             share: None,
-            picking_folder: false,
+            picking: None,
             share_folder: String::new(),
+            twin_scroll: [0.0; 2],
             browser: Browser::new(),
             traffic: Traffic::default(),
         }

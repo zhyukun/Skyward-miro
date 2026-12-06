@@ -135,7 +135,7 @@ mod tests {
         app.state.data = Data::Open;
         tap(&mut app, &f, &i, Action::PickShareFolder);
         assert_eq!(app.screen(), Screen::Files, "the folder is chosen in the file manager");
-        assert!(app.state.picking_folder);
+        assert_eq!(app.state.picking, Some(Picked::Share));
         app.state.files = Folder::new("/storage/emulated/0/Download");
         let frame = app.frame(&f, &i);
         let dock = frame.dock.as_ref().expect("the bar to take the folder is held at the bottom");
@@ -143,6 +143,6 @@ mod tests {
         tap(&mut app, &f, &i, Action::TakeFolder);
         assert_eq!(app.screen(), Screen::SkySend);
         assert_eq!(app.state.share_folder, "/storage/emulated/0/Download");
-        assert!(!app.state.picking_folder);
+        assert_eq!(app.state.picking, None);
     }
 }

@@ -112,6 +112,14 @@ impl App {
                     .filter(|&(a, r)| self.frame.as_ref().is_some_and(|fr| fr.hits.contains(&Hit { rect: r, action: a })))
                     .filter(|&(a, r)| row_wide(&t, r) && !matches!(a, Action::Open(Screen::Search) | Action::Confirm(_) | Action::TypeInto(_)))
                     .map(|(_, r)| r);
+                // The twin file manager's two panes each scroll on their own,
+                // a press on one still working the entry under it.
+                if self.screen() == Screen::FilesTwin {
+                    if let Some(side) = twin_side(&t, x, y) {
+                        self.drag = Drag::Pane { side, from: y, last: y, action, moved: false };
+                        return fx;
+                    }
+                }
                 self.drag = match hit {
                     Some((Action::Slider(which), track)) => {
                         self.set_slider(&t, which, track, x);
@@ -168,6 +176,23 @@ impl App {
                     self.tracker.add(now, y);
                     self.drag_by(last - y);
                     self.drag = Drag::Scroll { last: y };
+                }
+                Drag::Pane { side, from, last, action, moved } => {
+                    self.tracker.add(now, y);
+                    let moved = moved || (y - from).abs() > slop;
+                    if moved {
+                        let reach = self.twin_reach(side);
+                        let k = usize::from(side);
+                        let offset = (self.state.twin_scroll[k] + (last - y)).clamp(0.0, reach);
+                        match offset == self.state.twin_scroll[k] {
+                            true => {}
+                            false => {
+                                self.state.twin_scroll[k] = offset;
+                                self.refresh();
+                            }
+                        }
+                    }
+                    self.drag = Drag::Pane { side, from, last: y, action, moved };
                 }
                 Drag::Edge { start, from_left, armed, cy, .. } => {
                     let travel = if from_left { x - start } else { start - x };
@@ -256,6 +281,15 @@ impl App {
                     self.repaint_confirm(&t, f, which, track);
                     if done {
                         fx.extend(self.confirmed(which, now));
+                    }
+                }
+                // A press on a pane that did not move works what it came
+                // down on; one that scrolled leaves the pane where it is.
+                Drag::Pane { action, moved, .. } => {
+                    if !moved {
+                        if let Some(a) = action {
+                            fx.extend(self.act(a, now));
+                        }
                     }
                 }
                 Drag::Pattern => fx.extend(self.drawn(now)),
@@ -502,6 +536,25 @@ impl App {
             widgets::confirm(&mut fr.canvas, t, f, track.y, label, danger, self.state.confirm);
         }
         self.layer = None;
+    }
+
+    /// How far a pane of the twin file manager may be scrolled, given the
+    /// folder it shows.
+    fn twin_reach(&self, side: bool) -> f32 {
+        let entries = self.state.files.entries.as_ref().map(Vec::as_slice).unwrap_or(&[]);
+        let lines = pages::twin_lines(entries)[usize::from(side)];
+        pages::twin_reach(&self.theme(), lines)
+    }
+}
+
+/// Which pane of the twin file manager a point is in: the folders on the
+/// left, the files on the right.
+fn twin_side(t: &Theme, x: f32, y: f32) -> Option<bool> {
+    let panes = pages::twin_panes(t);
+    match (panes[0].body.contains(x, y), panes[1].body.contains(x, y)) {
+        (true, _) => Some(false),
+        (_, true) => Some(true),
+        _ => None,
     }
 }
 
