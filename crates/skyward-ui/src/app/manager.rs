@@ -807,4 +807,33 @@ mod tests {
             "the pane tapped opens the folder in itself"
         );
     }
+
+    #[test]
+    fn the_twin_picks_entries_and_hands_them_to_the_other_pane() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::FilesTwin, W, H, PPD);
+        app.state.data = Data::Open;
+        app.set_twin(0, "/sdcard".into(), Ok(vec![entry("Download", folder(2)), entry("note.txt", FileKind::File)]), LISTED);
+        app.set_twin(1, "/sdcard/Download".into(), Ok(vec![entry("old.txt", FileKind::File)]), LISTED);
+        // A pane picks only when it is told to, and a tap on a row picks
+        // rather than opens while it does.
+        assert!(tap(&mut app, &f, &i, Action::TwinPick(0)).is_empty());
+        assert!(app.state.twin_picking[0], "the pane picks once told");
+        assert!(tap(&mut app, &f, &i, Action::TwinToggle(0, 1)).is_empty(), "a tap picks while the pane picks");
+        assert_eq!(app.state.twin_sel[0], ["note.txt"]);
+        // The strip under the panes offers what can be done with it.
+        let frame = app.frame(&f, &i);
+        let dock = frame.dock.as_ref().expect("a strip under the panes while picking");
+        assert!(dock.hits.iter().any(|h| h.action == Action::TwinCopy(0)), "the strip offers a copy over");
+        assert!(!frame.hits.iter().any(|h| h.action == Action::TwinOpen(0, 1)), "a row of a picking pane opens nothing");
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::TwinCopy(0)),
+            [Effect::TwinPaste { op: FileOp::Copy, into: "/sdcard/Download".into(), paths: vec!["/sdcard/note.txt".into()] }],
+            "what is picked goes to the other pane's folder"
+        );
+        // Leaving picking lets what was picked go.
+        assert!(tap(&mut app, &f, &i, Action::TwinPick(0)).is_empty());
+        assert!(app.state.twin_sel[0].is_empty(), "nothing stays picked");
+        assert!(!app.state.twin_picking[0]);
+    }
 }

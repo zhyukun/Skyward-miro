@@ -196,6 +196,12 @@ fn power(target: Target) -> Result<()> {
 /// File transfer: the service offering internal storage to a computer over
 /// USB, whether it offers the storage now, and the zone it tells the times
 /// of files in.
+/// One piece of a batch of work on the twin file manager's files.
+enum Job {
+    Paste(FileOp, String, String),
+    Delete(String),
+}
+
 struct Transfer {
     service: skyward_mtp::Service,
     offered: bool,
@@ -1230,6 +1236,9 @@ struct Pages<'a> {
     part_worker: Option<partwork::Worker>,
     /// Copying, moving or deleting under way.
     worker: Option<filework::Worker>,
+    /// The rest of a batch of work on the twin file manager's files, taken
+    /// one entry at a time as the runtime works on one at a time.
+    queue: std::collections::VecDeque<Job>,
     /// Giving the data partition's files their SELinux labels under way.
     relabeler: Option<filework::Worker>,
     /// Backing up or restoring under way.
@@ -1465,6 +1474,7 @@ impl<'a> Pages<'a> {
             closed: Vec::new(),
             part_worker: None,
             worker: None,
+            queue: std::collections::VecDeque::new(),
             relabeler: None,
             backuper: None,
             merger: None,
@@ -2093,8 +2103,20 @@ impl Pages<'_> {
         }
         if worked {
             self.worker = None;
-            let folder = self.app.state.files.path.clone();
-            list(&mut self.app, folder)?;
+            if !self.queue.is_empty() {
+                self.next_job(now)?;
+            } else if self.app.screen() == skyward_ui::app::Screen::FilesTwin {
+                // Both panes read again for what the batch changed, and what
+                // was picked let go.
+                for side in 0..2 {
+                    let folder = self.app.state.twin.folders[side].path.clone();
+                    list_twin(&mut self.app, side, folder)?;
+                }
+                self.app.twin_cleared();
+            } else {
+                let folder = self.app.state.files.path.clone();
+                list(&mut self.app, folder)?;
+            }
         }
         Ok(())
     }
@@ -2737,6 +2759,8 @@ impl Pages<'_> {
             Effect::ReadTwin(side, folder) => list_twin(&mut self.app, side, folder)?,
             Effect::ReadPlace(place, folder) => list_place(&mut self.app, place, folder)?,
             Effect::Paste { op, path, into, clash } => self.paste(op, path, into, clash, now)?,
+            Effect::TwinPaste { op, into, paths } => self.batch_paste(op, into, paths, now)?,
+            Effect::TwinRemove { paths } => self.batch_remove(paths, now)?,
             Effect::Delete(path) => {
                 ensure!(self.worker.is_none(), "work on files is under way already");
                 self.worker = Some(filework::Worker::start(filework::Task::Delete { path: PathBuf::from(&path) })?);
@@ -2972,6 +2996,41 @@ impl Pages<'_> {
                 self.done_with_request()?;
                 let cancelled = skyward_install::Event::Finished(skyward_install::Outcome::Cancelled);
                 self.app.install(cancelled, now);
+            }
+        }
+        Ok(())
+    }
+
+    /// Copy or move what is picked in one pane of the twin file manager
+    /// into the other's folder, one entry after another. A name taken there
+    /// is kept beside the old one rather than asked about, so a batch of
+    /// many entries needs no answer for each.
+    fn batch_paste(&mut self, op: FileOp, into: String, paths: Vec<String>, now: u64) -> Result<()> {
+        ensure!(self.worker.is_none(), "work on files is under way already");
+        self.queue = paths.into_iter().map(|path| Job::Paste(op, path, into.clone())).collect();
+        self.next_job(now)
+    }
+
+    /// Delete what is picked in a pane of the twin file manager, one entry
+    /// after another.
+    fn batch_remove(&mut self, paths: Vec<String>, now: u64) -> Result<()> {
+        ensure!(self.worker.is_none(), "work on files is under way already");
+        self.queue = paths.into_iter().map(Job::Delete).collect();
+        self.next_job(now)
+    }
+
+    /// Take the next piece of the batch, if any.
+    fn next_job(&mut self, now: u64) -> Result<()> {
+        while let Some(job) = self.queue.pop_front() {
+            match job {
+                // Moved into the folder it is already in: nothing to do.
+                Job::Paste(op, path, into) if op == FileOp::Move && std::path::Path::new(&path).parent() == Some(std::path::Path::new(&into)) => continue,
+                Job::Paste(op, path, into) => return self.paste(op, path, into, Some(skyward_ui::app::ClashChoice::KeepBoth), now),
+                Job::Delete(path) => {
+                    self.worker = Some(filework::Worker::start(filework::Task::Delete { path: PathBuf::from(&path) })?);
+                    self.app.file_job_started(FileTask::Delete { path });
+                    return Ok(());
+                }
             }
         }
         Ok(())

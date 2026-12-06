@@ -3444,7 +3444,7 @@ pub fn files_twin(cx: &Ctx) -> Frame {
     for (side, pane) in panes.iter().enumerate() {
         c.fill_round_rect(pane.card.x, pane.card.y, pane.card.w, pane.card.h, m.dp(14.0), t.pal.card);
         let folder = &s.twin.folders[side];
-        twin_bar(&mut c, t, f, l, side, pane, folder, s.twin.sort, &mut out);
+        twin_bar(&mut c, t, f, l, side, pane, folder, s.twin.sort, s.twin_picking[side], &mut out);
         let (pw, ph) = (pane.card.w.round() as u32, pane.card.h.round() as u32);
         let mut p = Canvas::new(pw, ph);
         let listed = folder.entries.as_ref();
@@ -3465,6 +3465,9 @@ pub fn files_twin(cx: &Ctx) -> Frame {
                         continue;
                     }
                     let is_dir = is_folder(e);
+                    if s.twin_sel[side].iter().any(|n| n == &e.name) {
+                        p.fill_round_rect(m.dp(4.0), y + m.dp(2.0), pane.card.w - m.dp(8.0), row_h - m.dp(4.0), m.dp(8.0), t.pal.track);
+                    }
                     icons::glyph(
                         &mut p,
                         if is_dir { Icon::Folder } else { Icon::Log },
@@ -3507,16 +3510,34 @@ pub fn files_twin(cx: &Ctx) -> Frame {
                 if y1 <= y0 {
                     continue;
                 }
-                out.push(Hit { rect: Rect::new(pane.body.x, y0, pane.body.w, y1 - y0), action: Action::TwinOpen(side, k) });
+                let action = match s.twin_picking[side] {
+                    true => Action::TwinToggle(side, k),
+                    false => Action::TwinOpen(side, k),
+                };
+                out.push(Hit { rect: Rect::new(pane.body.x, y0, pane.body.w, y1 - y0), action });
             }
         }
     }
-    Frame::new(t, c, out, title, top)
+    let mut frame = Frame::new(t, c, out, title, top);
+    let side = s.twin.side;
+    if s.twin_picking[side] {
+        let labels = [
+            l.pick(texts::common::CANCEL),
+            l.pick(own("全选", "全選", "All")),
+            l.pick(own("删除", "刪除", "Delete")),
+            l.pick(own("移到对栏", "移到對欄", "Move over")),
+            l.pick(own("复制到对栏", "複製到對欄", "Copy over")),
+        ];
+        let (canvas, rects) = widgets::dock_bar(t, f, files::page(t), &labels);
+        let actions = [Action::TwinPick(side), Action::TwinAll(side), Action::TwinErase(side), Action::TwinMove(side), Action::TwinCopy(side)];
+        frame.dock = Some(Dock { canvas, hits: hits(&rects, &actions) });
+    }
+    frame
 }
 
 /// A pane's path bar: its folder a segment at a time, and the buttons that
 /// climb it, turn the order and read it again.
-fn twin_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, side: usize, pane: &TwinPane, folder: &Folder, sort: Sort, out: &mut Vec<Hit>) {
+fn twin_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, side: usize, pane: &TwinPane, folder: &Folder, sort: Sort, picking: bool, out: &mut Vec<Hit>) {
     let m = &t.m;
     let (x, w, y) = (pane.card.x, pane.card.w, pane.card.y);
     let px = m.dp(11.0);
@@ -3561,18 +3582,22 @@ fn twin_bar(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, side: usize, pane: &T
             tx += sep;
         }
     }
-    // Climbing, the order, and reading it again.
+    // Climbing, the order, reading it again, and picking entries up.
     let row_y = y + m.dp(27.0);
     let bh = m.dp(23.0);
-    let bw = (w - m.dp(16.0)) / 3.0;
+    let bw = (w - m.dp(16.0) - m.dp(9.0)) / 4.0;
     let labels = [
         l.pick(own("↑ 上级", "↑ 上層", "↑ Up")).to_string(),
         format!("⇄ {}", sort_name(l, sort)),
         l.pick(own("刷新", "重新整理", "Refresh")).to_string(),
+        match picking {
+            true => l.pick(own("完成", "完成", "Done")).to_string(),
+            false => l.pick(own("选择", "選擇", "Select")).to_string(),
+        },
     ];
-    let actions = [Action::TwinUp(side), Action::TwinSort, Action::TwinRefresh(side)];
+    let actions = [Action::TwinUp(side), Action::TwinSort, Action::TwinRefresh(side), Action::TwinPick(side)];
     for (k, label) in labels.iter().enumerate() {
-        let rect = Rect::new(x + m.dp(8.0) + bw * k as f32, row_y, bw - m.dp(4.0), bh);
+        let rect = Rect::new(x + m.dp(8.0) + bw * k as f32, row_y, bw - m.dp(3.0), bh);
         c.fill_round_rect(rect.x, rect.y, rect.w, rect.h, m.dp(7.0), t.pal.track);
         c.text_center_in(&f.value, label, rect.x + rect.w / 2.0, rect.y + rect.h / 2.0, m.dp(11.0), t.pal.text, rect.w - m.dp(6.0));
         out.push(Hit { rect, action: actions[k] });

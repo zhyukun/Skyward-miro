@@ -172,6 +172,10 @@ pub struct State {
     pub files: Folder,
     /// The two folders the twin file manager shows.
     pub twin: Twin,
+    /// What is picked in each pane of the twin file manager, by name, and
+    /// whether the pane picks at all.
+    pub twin_sel: [Vec<String>; 2],
+    pub twin_picking: [bool; 2],
     /// What the file page is open to name, if it is: the bar at the bottom
     /// takes the folder shown for it.
     pub picking: Option<Picked>,
@@ -325,6 +329,8 @@ impl Default for State {
             held: None,
             files: Folder::new("/"),
             twin: Twin::default(),
+            twin_sel: [Vec::new(), Vec::new()],
+            twin_picking: [false, false],
             storage: Folder::new(""),
             usb_drive: None,
             drive: Folder::new(""),

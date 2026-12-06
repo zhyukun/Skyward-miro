@@ -388,6 +388,18 @@ pub enum Action {
     TwinRefresh(usize),
     /// The order both panes of the twin file manager show is turned.
     TwinSort,
+    /// A pane of the twin file manager starts picking, or stops.
+    TwinPick(usize),
+    /// An entry of a pane is picked or left out while the pane picks.
+    TwinToggle(usize, usize),
+    /// Every entry of a pane is picked, or none is.
+    TwinAll(usize),
+    /// What is picked in a pane is copied into the other pane's folder.
+    TwinCopy(usize),
+    /// What is picked in a pane is moved into the other pane's folder.
+    TwinMove(usize),
+    /// What is picked in a pane is deleted.
+    TwinErase(usize),
     /// Open the terminal in the folder the file manager shows.
     TerminalHere,
     /// Open the entry at this place in a place's folder: a folder to look
@@ -603,6 +615,11 @@ pub enum Effect {
     ReadDir(String),
     /// A folder read for one pane of the twin file manager.
     ReadTwin(usize, String),
+    /// Entries of one pane of the twin file manager copied or moved into
+    /// the other pane's folder.
+    TwinPaste { op: FileOp, into: String, paths: Vec<String> },
+    /// Entries of a pane of the twin file manager deleted.
+    TwinRemove { paths: Vec<String> },
     /// Read the page at this address for the browser pages, telling it with
     /// [`App::browsed`].
     Browse(String),

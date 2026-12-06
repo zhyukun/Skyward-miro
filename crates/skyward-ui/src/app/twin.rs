@@ -33,6 +33,8 @@ impl App {
         pane.listed = listed;
         self.state.twin.side = side;
         self.state.twin_scroll[side] = scroll;
+        self.state.twin_sel[side].clear();
+        self.state.twin_picking[side] = false;
         self.refresh();
     }
 
@@ -83,6 +85,82 @@ impl App {
     pub(super) fn twin_refresh(&mut self, side: usize) -> Vec<Effect> {
         self.state.twin.side = side;
         vec![Effect::ReadTwin(side, self.state.twin.folders[side].path.clone())]
+    }
+
+    /// A pane starts picking, or stops and leaves what it picked.
+    pub(super) fn twin_picking(&mut self, side: usize) {
+        self.state.twin.side = side;
+        let picking = !self.state.twin_picking[side];
+        self.state.twin_picking[side] = picking;
+        if !picking {
+            self.state.twin_sel[side].clear();
+        }
+        self.refresh();
+    }
+
+    /// An entry of a pane is picked or left out while the pane picks.
+    pub(super) fn twin_toggle(&mut self, side: usize, i: usize) {
+        self.state.twin.side = side;
+        let Some(name) = self.state.twin.folders[side].entries.as_ref().ok().and_then(|entries| entries.get(i)).map(|e| e.name.clone()) else {
+            return;
+        };
+        let sel = &mut self.state.twin_sel[side];
+        match sel.iter().position(|n| n == &name) {
+            Some(at) => {
+                sel.remove(at);
+            }
+            None => sel.push(name),
+        }
+        if sel.is_empty() {
+            self.state.twin_picking[side] = false;
+        }
+        self.refresh();
+    }
+
+    /// Every entry of a pane is picked, or none is.
+    pub(super) fn twin_all(&mut self, side: usize) {
+        self.state.twin.side = side;
+        let names: Vec<String> = self.state.twin.folders[side].entries.as_ref().map(|entries| entries.iter().map(|e| e.name.clone()).collect()).unwrap_or_default();
+        if self.state.twin_sel[side].len() == names.len() {
+            self.state.twin_sel[side].clear();
+            self.state.twin_picking[side] = false;
+        } else {
+            self.state.twin_sel[side] = names;
+            self.state.twin_picking[side] = true;
+        }
+        self.refresh();
+    }
+
+    /// What is picked in a pane is copied or moved into the other pane's
+    /// folder.
+    pub(super) fn twin_paste(&mut self, side: usize, op: FileOp) -> Vec<Effect> {
+        self.state.twin.side = side;
+        let into = self.state.twin.folders[1 - side].path.clone();
+        let from = self.state.twin.folders[side].path.clone();
+        let paths: Vec<String> = self.state.twin_sel[side].iter().map(|name| self.state.twin.folders[side].inside(name)).collect();
+        // Nothing picked, or moved into where it already is: nothing to do.
+        if paths.is_empty() || (op == FileOp::Move && into == from) {
+            return Vec::new();
+        }
+        vec![Effect::TwinPaste { op, into, paths }]
+    }
+
+    /// What is picked in a pane is deleted.
+    pub(super) fn twin_erase(&mut self, side: usize) -> Vec<Effect> {
+        self.state.twin.side = side;
+        let paths: Vec<String> = self.state.twin_sel[side].iter().map(|name| self.state.twin.folders[side].inside(name)).collect();
+        if paths.is_empty() {
+            return Vec::new();
+        }
+        vec![Effect::TwinRemove { paths }]
+    }
+
+    /// What a batch of work on the panes left picked is let go, once it has
+    /// ended.
+    pub fn twin_cleared(&mut self) {
+        self.state.twin_sel = [Vec::new(), Vec::new()];
+        self.state.twin_picking = [false, false];
+        self.refresh();
     }
 
     /// The order both panes show is turned to the next one, what is listed

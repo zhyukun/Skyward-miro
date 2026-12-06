@@ -350,6 +350,12 @@ impl App {
             Action::TwinCrumb(side, depth) => return self.twin_ancestor(side, depth),
             Action::TwinRefresh(side) => return self.twin_refresh(side),
             Action::TwinSort => self.twin_sort(),
+            Action::TwinPick(side) => self.twin_picking(side),
+            Action::TwinToggle(side, i) => self.twin_toggle(side, i),
+            Action::TwinAll(side) => self.twin_all(side),
+            Action::TwinCopy(side) => return self.twin_paste(side, FileOp::Copy),
+            Action::TwinMove(side) => return self.twin_paste(side, FileOp::Move),
+            Action::TwinErase(side) => return self.twin_erase(side),
             Action::OpenEntry(i) => {
                 let entry = self.state.files.entry(i).clone();
                 match entry.kind {
