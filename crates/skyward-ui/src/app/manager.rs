@@ -815,6 +815,7 @@ mod tests {
         app.state.data = Data::Open;
         app.set_twin(0, "/sdcard".into(), Ok(vec![entry("Download", folder(2)), entry("note.txt", FileKind::File)]), LISTED);
         app.set_twin(1, "/sdcard/Download".into(), Ok(vec![entry("old.txt", FileKind::File)]), LISTED);
+        app.state.twin.side = 0;
         // A pane picks only when it is told to, and a tap on a row picks
         // rather than opens while it does.
         assert!(tap(&mut app, &f, &i, Action::TwinPick(0)).is_empty());

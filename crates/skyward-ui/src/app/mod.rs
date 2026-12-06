@@ -388,6 +388,9 @@ pub enum Action {
     TwinRefresh(usize),
     /// The order both panes of the twin file manager show is turned.
     TwinSort,
+    /// The two panes of the twin file manager trade places: the folders,
+    /// the scroll and what is picked in each.
+    TwinSwap,
     /// A pane of the twin file manager starts picking, or stops.
     TwinPick(usize),
     /// An entry of a pane is picked or left out while the pane picks.

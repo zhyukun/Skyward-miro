@@ -669,6 +669,14 @@ pub fn file_time(unix: i64, folder: bool, now: i64, zone: &TimeZone) -> String {
     }
 }
 
+/// When a list entry last changed, as the file manager's twin panes write
+/// it under the name: the year's last two digits, the month and the day,
+/// and the clock, `26-12-06 17:03`, in `zone`.
+pub fn file_stamp(unix: i64, zone: &TimeZone) -> String {
+    let d = local(unix, zone);
+    format!("{:02}-{:02}-{:02} {}", d.year() % 100, d.month(), d.day(), clock(unix, zone))
+}
+
 /// A file's size as the stock file manager writes it: in steps of 1000,
 /// going up a unit past 900, with at most two decimals and no trailing
 /// zeros.

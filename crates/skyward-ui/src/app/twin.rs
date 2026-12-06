@@ -176,4 +176,16 @@ impl App {
         self.state.twin_scroll = [0.0; 2];
         self.refresh();
     }
+
+    /// The two panes trade places: each takes the other's folder, the scroll
+    /// it was left at, and what was picked in it, and the working pane moves
+    /// to the other side with them.
+    pub(super) fn twin_swap(&mut self) {
+        self.state.twin.folders.swap(0, 1);
+        self.state.twin_scroll.swap(0, 1);
+        self.state.twin_sel.swap(0, 1);
+        self.state.twin_picking.swap(0, 1);
+        self.state.twin.side = 1 - self.state.twin.side;
+        self.refresh();
+    }
 }
